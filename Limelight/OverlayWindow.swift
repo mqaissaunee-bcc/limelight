@@ -15,6 +15,9 @@ final class OverlayWindow: NSWindow {
     /// window on whichever monitor the cursor is currently on.
     let displayID: CGDirectDisplayID
 
+    /// The drawing canvas backing this window.
+    var annotationView: AnnotationView? { contentView as? AnnotationView }
+
     init(screen: NSScreen) {
         displayID = screen.displayID
 
@@ -41,31 +44,20 @@ final class OverlayWindow: NSWindow {
         // Don't steal focus or show in the window cycle.
         isReleasedWhenClosed = false
 
-        contentView = OverlayContentView(frame: NSRect(origin: .zero, size: screen.frame.size))
+        contentView = AnnotationView(frame: NSRect(origin: .zero, size: screen.frame.size))
 
         // Borderless windows take their frame from contentRect, but set it
         // explicitly so the window lands on the correct screen.
         setFrame(screen.frame, display: true)
     }
 
-    // Borderless windows can't become key/main by default; keep it that way so
-    // we never grab keyboard focus from the app underneath.
-    override var canBecomeKey: Bool { false }
+    /// Allow this borderless window to become key only while annotating, so the
+    /// Escape key can reach the annotation view. Otherwise we never grab focus
+    /// from the app underneath.
+    var keyable = false
+
+    override var canBecomeKey: Bool { keyable }
     override var canBecomeMain: Bool { false }
-}
-
-/// Layer-backed canvas filling the overlay window. The cursor ring is added as
-/// a sublayer of this view's backing layer.
-final class OverlayContentView: NSView {
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
-        wantsLayer = true
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
 }
 
 extension NSScreen {

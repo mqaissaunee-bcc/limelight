@@ -2,8 +2,9 @@
 //  OverlayController.swift
 //  Limelight
 //
-//  Owns one overlay window per screen and manages their lifecycle: showing,
-//  hiding, and rebuilding when the display configuration changes.
+//  Owns one overlay window per screen and coordinates the two features that
+//  share them: the cursor ring and freehand annotation. The overlay is visible
+//  when either feature is active; it only captures the mouse while annotating.
 //
 
 import AppKit
@@ -12,11 +13,17 @@ import Combine
 @MainActor
 final class OverlayController: ObservableObject {
 
-    /// Whether the overlay is currently shown. Drives the menu toggle's label.
-    @Published private(set) var isVisible = false
+    /// Drives the "Cursor Ring" menu label.
+    @Published private(set) var isRingVisible = false
+    /// Drives the "Annotation" menu label.
+    @Published private(set) var isAnnotating = false
 
     private var windows: [OverlayWindow] = []
     private let cursorRing = CursorRing()
+
+    /// Views in the order their most-recent strokes were drawn, so undo removes
+    /// the single most recently drawn stroke across all displays.
+    private var strokeOrder: [AnnotationView] = []
 
     init() {
         // The ring reads the live window list each tick, so it follows rebuilds.
@@ -34,37 +41,117 @@ final class OverlayController: ObservableObject {
         NotificationCenter.default.removeObserver(self)
     }
 
-    // MARK: - Public API
+    // MARK: - Cursor ring
 
-    func toggle() {
-        isVisible ? hide() : show()
+    func toggleRing() {
+        isRingVisible ? hideRing() : showRing()
     }
 
-    func show() {
-        rebuildWindows()
-        windows.forEach { $0.orderFrontRegardless() }
+    func showRing() {
+        ensureWindows()
+        isRingVisible = true
         cursorRing.start()
-        isVisible = true
+        updateOverlayState()
     }
 
-    func hide() {
+    func hideRing() {
         cursorRing.stop()
-        windows.forEach { $0.orderOut(nil) }
-        isVisible = false
+        isRingVisible = false
+        updateOverlayState()
+    }
+
+    // MARK: - Annotation
+
+    func toggleAnnotation() {
+        isAnnotating ? stopAnnotating() : startAnnotating()
+    }
+
+    func startAnnotating() {
+        ensureWindows()
+        isAnnotating = true
+        updateOverlayState()
+    }
+
+    func stopAnnotating() {
+        isAnnotating = false
+        updateOverlayState()
+    }
+
+    /// Remove the single most recently drawn stroke (across all displays).
+    func undo() {
+        guard let view = strokeOrder.popLast() else { return }
+        view.undoLastStroke()
+    }
+
+    /// Remove every stroke on every display.
+    func clear() {
+        windows.forEach { $0.annotationView?.clearStrokes() }
+        strokeOrder.removeAll()
     }
 
     // MARK: - Window management
 
-    /// Tear down existing overlays and create a fresh one per screen.
-    private func rebuildWindows() {
-        windows.forEach { $0.orderOut(nil) }
+    private func ensureWindows() {
+        guard windows.isEmpty else { return }
         windows = NSScreen.screens.map { OverlayWindow(screen: $0) }
+        configureWindows()
     }
 
-    /// Rebuild overlays when displays are added/removed or rearranged.
+    private func configureWindows() {
+        for window in windows {
+            window.annotationView?.onStrokeFinished = { [weak self] view in
+                self?.strokeOrder.append(view)
+            }
+            window.annotationView?.onEscape = { [weak self] in
+                self?.stopAnnotating()
+            }
+        }
+    }
+
+    /// Apply the combined ring/annotation state to every window: visibility,
+    /// click-through, and crosshair cursor.
+    private func updateOverlayState() {
+        let shouldShow = isRingVisible || isAnnotating
+        for window in windows {
+            // Capture the mouse only while annotating; otherwise pass clicks
+            // through even if the ring is on.
+            window.ignoresMouseEvents = !isAnnotating
+            window.keyable = isAnnotating
+            window.annotationView?.isAnnotationActive = isAnnotating
+            if shouldShow {
+                window.orderFrontRegardless()
+            } else {
+                window.orderOut(nil)
+            }
+        }
+        if isAnnotating {
+            makeAnnotationWindowKey()
+        }
+    }
+
+    /// Make the overlay under the cursor key so the Escape key can reach it.
+    /// (The global hotkey is the primary exit; this is the secondary safety.)
+    private func makeAnnotationWindowKey() {
+        if #available(macOS 14.0, *) {
+            NSApp.activate()
+        } else {
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        let cursor = NSEvent.mouseLocation
+        let target = windows.first(where: { NSMouseInRect(cursor, $0.frame, false) }) ?? windows.first
+        guard let target else { return }
+        target.makeKeyAndOrderFront(nil)
+        target.makeFirstResponder(target.annotationView)
+    }
+
+    /// Rebuild overlays when displays are added/removed or rearranged. Existing
+    /// strokes live in the old windows and are dropped with them.
     @objc private func screenParametersChanged() {
-        guard isVisible else { return }
-        rebuildWindows()
-        windows.forEach { $0.orderFrontRegardless() }
+        let wasShowing = isRingVisible || isAnnotating
+        windows.forEach { $0.orderOut(nil) }
+        windows = NSScreen.screens.map { OverlayWindow(screen: $0) }
+        strokeOrder.removeAll()
+        configureWindows()
+        if wasShowing { updateOverlayState() }
     }
 }

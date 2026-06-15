@@ -113,6 +113,8 @@ final class CursorRing: NSObject {
         layer.bounds = CGRect(x: 0, y: 0, width: diameter, height: diameter)
         layer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
         layer.path = CGPath(ellipseIn: layer.bounds, transform: nil)
+        // Keep the live cursor ring above any annotation stroke layers.
+        layer.zPosition = 1000
 
         layer.fillColor = nil
         layer.strokeColor = color.cgColor
