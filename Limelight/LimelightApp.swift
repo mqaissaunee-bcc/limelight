@@ -26,6 +26,10 @@ private struct MenuContent: View {
         Button("Undo  \(HotKeyManager.undo.displayLabel)") { overlay.undo() }
         Button("Clear  \(HotKeyManager.clear.displayLabel)") { overlay.clear() }
         Divider()
+        Button(overlay.isToolbarVisible ? "Hide Toolbar" : "Show Toolbar") {
+            overlay.toggleToolbar()
+        }
+        Divider()
         Button("Quit Limelight") { NSApplication.shared.terminate(nil) }
             .keyboardShortcut("q")
     }

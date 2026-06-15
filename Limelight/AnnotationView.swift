@@ -14,8 +14,12 @@ final class AnnotationView: NSView {
 
     // MARK: - Default stroke style (tweak these freely)
 
-    static let strokeColor: NSColor = .systemRed
+    static let defaultColor: NSColor = .systemRed
     static let strokeWidth: CGFloat = 4
+
+    /// Color applied to NEW strokes. Set by the controller when a toolbar swatch
+    /// is chosen; existing strokes keep their own stored color.
+    var strokeColor: NSColor = AnnotationView.defaultColor
 
     // MARK: - State
 
@@ -97,7 +101,7 @@ final class AnnotationView: NSView {
         path.lineJoinStyle = .round
         path.move(to: point)
 
-        let layer = makeStrokeLayer(color: Self.strokeColor, width: Self.strokeWidth)
+        let layer = makeStrokeLayer(color: strokeColor, width: Self.strokeWidth)
         self.layer?.addSublayer(layer)
 
         activePath = path
@@ -114,7 +118,7 @@ final class AnnotationView: NSView {
 
     override func mouseUp(with event: NSEvent) {
         guard let activePath, let activeLayer else { return }
-        strokes.append(Stroke(path: activePath, color: Self.strokeColor, width: Self.strokeWidth))
+        strokes.append(Stroke(path: activePath, color: strokeColor, width: Self.strokeWidth))
         strokeLayers.append(activeLayer)
         self.activePath = nil
         self.activeLayer = nil

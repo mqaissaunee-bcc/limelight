@@ -17,9 +17,14 @@ final class OverlayController: ObservableObject {
     @Published private(set) var isRingVisible = false
     /// Drives the "Annotation" menu label.
     @Published private(set) var isAnnotating = false
+    /// Drives the "Toolbar" menu label and the toolbar panel's visibility.
+    @Published private(set) var isToolbarVisible = false
+    /// The color applied to new strokes; drives the toolbar swatch selection.
+    @Published private(set) var activeColor: PenColor = .red
 
     private var windows: [OverlayWindow] = []
     private let cursorRing = CursorRing()
+    private var toolbarPanel: ToolbarPanel?
 
     /// Views in the order their most-recent strokes were drawn, so undo removes
     /// the single most recently drawn stroke across all displays.
@@ -70,6 +75,8 @@ final class OverlayController: ObservableObject {
         ensureWindows()
         isAnnotating = true
         updateOverlayState()
+        // The toolbar is the click-to-exit control, so always show it here.
+        showToolbar()
     }
 
     func stopAnnotating() {
@@ -89,6 +96,34 @@ final class OverlayController: ObservableObject {
         strokeOrder.removeAll()
     }
 
+    /// Set the color used for new strokes (existing strokes keep their color).
+    func setColor(_ color: PenColor) {
+        activeColor = color
+        windows.forEach { $0.annotationView?.strokeColor = color.nsColor }
+    }
+
+    // MARK: - Toolbar
+
+    func toggleToolbar() {
+        isToolbarVisible ? hideToolbar() : showToolbar()
+    }
+
+    func showToolbar() {
+        ensureToolbar()
+        toolbarPanel?.orderFrontRegardless()
+        isToolbarVisible = true
+    }
+
+    func hideToolbar() {
+        toolbarPanel?.orderOut(nil)
+        isToolbarVisible = false
+    }
+
+    private func ensureToolbar() {
+        guard toolbarPanel == nil else { return }
+        toolbarPanel = ToolbarPanel(controller: self)
+    }
+
     // MARK: - Window management
 
     private func ensureWindows() {
@@ -99,6 +134,7 @@ final class OverlayController: ObservableObject {
 
     private func configureWindows() {
         for window in windows {
+            window.annotationView?.strokeColor = activeColor.nsColor
             window.annotationView?.onStrokeFinished = { [weak self] view in
                 self?.strokeOrder.append(view)
             }
