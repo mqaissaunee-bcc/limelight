@@ -20,6 +20,9 @@ private struct MenuContent: View {
         Button("\(overlay.isRingVisible ? "Cursor Ring: On" : "Cursor Ring: Off")  \(HotKeyManager.toggleRing.displayLabel)") {
             overlay.toggleRing()
         }
+        Button("\(overlay.isSpotlightOn ? "Spotlight: On" : "Spotlight: Off")  \(HotKeyManager.toggleSpotlight.displayLabel)") {
+            overlay.toggleSpotlight()
+        }
         Button("\(overlay.isAnnotating ? "Annotation: On" : "Annotation: Off")  \(HotKeyManager.toggleAnnotation.displayLabel)") {
             overlay.toggleAnnotation()
         }

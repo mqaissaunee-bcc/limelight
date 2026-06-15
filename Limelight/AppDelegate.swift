@@ -21,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hotKeyManager.register(
             toggleAnnotation: { [overlayController] in overlayController.toggleAnnotation() },
             toggleRing:       { [overlayController] in overlayController.toggleRing() },
+            toggleSpotlight:  { [overlayController] in overlayController.toggleSpotlight() },
             undo:             { [overlayController] in overlayController.undo() },
             clear:            { [overlayController] in overlayController.clear() }
         )

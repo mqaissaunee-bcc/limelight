@@ -27,6 +27,7 @@ final class HotKeyManager: NSObject {
 
     static let toggleAnnotation = Shortcut(keyCode: UInt32(kVK_ANSI_A), carbonModifiers: controlOption, displayLabel: "⌃⌥A")
     static let toggleRing       = Shortcut(keyCode: UInt32(kVK_ANSI_R), carbonModifiers: controlOption, displayLabel: "⌃⌥R")
+    static let toggleSpotlight  = Shortcut(keyCode: UInt32(kVK_ANSI_S), carbonModifiers: controlOption, displayLabel: "⌃⌥S")
     static let undo             = Shortcut(keyCode: UInt32(kVK_ANSI_Z), carbonModifiers: controlOption, displayLabel: "⌃⌥Z")
     static let clear            = Shortcut(keyCode: UInt32(kVK_ANSI_C), carbonModifiers: controlOption, displayLabel: "⌃⌥C")
 
@@ -44,11 +45,13 @@ final class HotKeyManager: NSObject {
 
     func register(toggleAnnotation: @escaping @MainActor () -> Void,
                   toggleRing: @escaping @MainActor () -> Void,
+                  toggleSpotlight: @escaping @MainActor () -> Void,
                   undo: @escaping @MainActor () -> Void,
                   clear: @escaping @MainActor () -> Void) {
         installHandler()
         add(Self.toggleAnnotation, action: toggleAnnotation)
         add(Self.toggleRing, action: toggleRing)
+        add(Self.toggleSpotlight, action: toggleSpotlight)
         add(Self.undo, action: undo)
         add(Self.clear, action: clear)
     }

@@ -15,6 +15,8 @@ final class OverlayController: ObservableObject {
 
     /// Drives the "Cursor Ring" menu label.
     @Published private(set) var isRingVisible = false
+    /// Drives the "Spotlight" menu label and toolbar button.
+    @Published private(set) var isSpotlightOn = false
     /// Drives the "Annotation" menu label.
     @Published private(set) var isAnnotating = false
     /// Drives the "Toolbar" menu label and the toolbar panel's visibility.
@@ -23,7 +25,9 @@ final class OverlayController: ObservableObject {
     @Published private(set) var activeColor: PenColor = .red
 
     private var windows: [OverlayWindow] = []
+    private let tracker = CursorTracker()
     private let cursorRing = CursorRing()
+    private let spotlight = Spotlight()
     private var toolbarPanel: ToolbarPanel?
 
     /// Views in the order their most-recent strokes were drawn, so undo removes
@@ -31,8 +35,14 @@ final class OverlayController: ObservableObject {
     private var strokeOrder: [AnnotationView] = []
 
     init() {
-        // The ring reads the live window list each tick, so it follows rebuilds.
-        cursorRing.overlayWindows = { [weak self] in self?.windows ?? [] }
+        // One tracking loop drives both cursor-following features. It reads the
+        // live window list each tick, so it follows display rebuilds.
+        tracker.overlayWindows = { [weak self] in self?.windows ?? [] }
+        tracker.onTick = { [weak self] window, point in
+            guard let self else { return }
+            if self.isRingVisible { self.cursorRing.render(in: window, at: point) }
+            if self.isSpotlightOn { self.spotlight.render(in: window, at: point) }
+        }
 
         NotificationCenter.default.addObserver(
             self,
@@ -55,14 +65,44 @@ final class OverlayController: ObservableObject {
     func showRing() {
         ensureWindows()
         isRingVisible = true
-        cursorRing.start()
         updateOverlayState()
+        updateTracking()
     }
 
     func hideRing() {
-        cursorRing.stop()
         isRingVisible = false
+        cursorRing.hide()
+        updateTracking()
         updateOverlayState()
+    }
+
+    // MARK: - Spotlight
+
+    func toggleSpotlight() {
+        isSpotlightOn ? hideSpotlight() : showSpotlight()
+    }
+
+    func showSpotlight() {
+        ensureWindows()
+        isSpotlightOn = true
+        updateOverlayState()
+        updateTracking()
+    }
+
+    func hideSpotlight() {
+        isSpotlightOn = false
+        spotlight.hide()
+        updateTracking()
+        updateOverlayState()
+    }
+
+    /// Run the shared tracking loop while either cursor-following feature is on.
+    private func updateTracking() {
+        if isRingVisible || isSpotlightOn {
+            tracker.start()
+        } else {
+            tracker.stop()
+        }
     }
 
     // MARK: - Annotation
@@ -147,7 +187,7 @@ final class OverlayController: ObservableObject {
     /// Apply the combined ring/annotation state to every window: visibility,
     /// click-through, and crosshair cursor.
     private func updateOverlayState() {
-        let shouldShow = isRingVisible || isAnnotating
+        let shouldShow = isRingVisible || isAnnotating || isSpotlightOn
         for window in windows {
             // Capture the mouse only while annotating; otherwise pass clicks
             // through even if the ring is on.
@@ -183,7 +223,7 @@ final class OverlayController: ObservableObject {
     /// Rebuild overlays when displays are added/removed or rearranged. Existing
     /// strokes live in the old windows and are dropped with them.
     @objc private func screenParametersChanged() {
-        let wasShowing = isRingVisible || isAnnotating
+        let wasShowing = isRingVisible || isAnnotating || isSpotlightOn
         windows.forEach { $0.orderOut(nil) }
         windows = NSScreen.screens.map { OverlayWindow(screen: $0) }
         strokeOrder.removeAll()

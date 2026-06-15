@@ -29,6 +29,10 @@ struct ToolbarView: View {
             toggle(systemImage: "smallcircle.filled.circle", isOn: controller.isRingVisible) {
                 controller.toggleRing()
             }
+            // Spotlight / dim toggle.
+            toggle(systemImage: "flashlight.on.fill", isOn: controller.isSpotlightOn) {
+                controller.toggleSpotlight()
+            }
             divider
 
             action(systemImage: "arrow.uturn.backward") { controller.undo() }
