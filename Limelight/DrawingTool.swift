@@ -1,0 +1,50 @@
+//
+//  DrawingTool.swift
+//  Limelight
+//
+//  The selectable annotation tools. The active tool is held by the controller
+//  and persists across strokes; ⌃⌥T cycles through them in this order.
+//
+
+import Foundation
+
+enum DrawingTool: String, CaseIterable, Identifiable {
+    case pen
+    case highlighter
+    case line
+    case arrow
+    case rectangle
+    case ellipse
+
+    var id: String { rawValue }
+
+    /// SF Symbol shown on the toolbar tool button.
+    var symbolName: String {
+        switch self {
+        case .pen:         return "pencil.tip"
+        case .highlighter: return "highlighter"
+        case .line:        return "line.diagonal"
+        case .arrow:       return "arrow.up.right"
+        case .rectangle:   return "rectangle"
+        case .ellipse:     return "circle"
+        }
+    }
+
+    /// Tooltip / accessibility label.
+    var label: String {
+        switch self {
+        case .pen:         return "Pen"
+        case .highlighter: return "Highlighter"
+        case .line:        return "Line"
+        case .arrow:       return "Arrow"
+        case .rectangle:   return "Rectangle"
+        case .ellipse:     return "Ellipse"
+        }
+    }
+
+    /// Freehand tools build a polyline from dragged points; the rest are shapes
+    /// defined by the drag's start and current/end point.
+    var isFreehand: Bool {
+        self == .pen || self == .highlighter
+    }
+}
