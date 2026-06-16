@@ -3,17 +3,29 @@
 //  Limelight
 //
 //  Bridges the SwiftUI app lifecycle to AppKit so we can own and manage the
-//  overlay windows and global hotkeys directly.
+//  overlay windows, global hotkeys, settings, and Preferences window directly.
 //
 
 import AppKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
 
-    /// The single source of truth for the overlay. The menu reads/toggles this.
-    let overlayController = OverlayController()
+    /// The single source of truth for all tunables (loaded from UserDefaults).
+    let settings: Settings
+    /// The single source of truth for overlay state. The menu reads/toggles this.
+    let overlayController: OverlayController
+    /// Owns the Preferences window.
+    let preferences: PreferencesController
 
     private let hotKeyManager = HotKeyManager()
+
+    override init() {
+        let settings = Settings()
+        self.settings = settings
+        self.overlayController = OverlayController(settings: settings)
+        self.preferences = PreferencesController(settings: settings)
+        super.init()
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Global hotkeys are the primary control surface: they fire even while

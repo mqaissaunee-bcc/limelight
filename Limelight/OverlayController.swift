@@ -25,14 +25,11 @@ final class OverlayController: ObservableObject {
     @Published private(set) var isAutoFade = false
     /// Drives the "Toolbar" menu label and the toolbar panel's visibility.
     @Published private(set) var isToolbarVisible = false
-    /// The color applied to new strokes; drives the toolbar swatch selection.
-    @Published private(set) var activeColor: PenColor = .red
     /// The active drawing tool; drives the toolbar tool selection.
     @Published private(set) var activeTool: DrawingTool = .pen
-    /// The cursor-ring color, set independently of the pen ink color.
-    @Published private(set) var ringColor: PenColor = .yellow
-    /// The laser-pointer color, set independently of the ring and pen ink.
-    @Published private(set) var laserColor: PenColor = .red
+
+    /// The single source of truth for all tunables (colors, sizes, durations).
+    let settings: Settings
 
     private var windows: [OverlayWindow] = []
     private let tracker = CursorTracker()
@@ -50,18 +47,20 @@ final class OverlayController: ObservableObject {
     }
     private var undoStack: [UndoEntry] = []
 
-    init() {
-        // One tracking loop drives both cursor-following features. It reads the
-        // live window list each tick, so it follows display rebuilds.
+    init(settings: Settings) {
+        self.settings = settings
+
+        // One tracking loop drives the cursor-following features. It reads the
+        // live window list each tick (so it follows display rebuilds) and the
+        // live settings (so tuning changes apply immediately).
         tracker.overlayWindows = { [weak self] in self?.windows ?? [] }
         tracker.onTick = { [weak self] window, point in
             guard let self else { return }
-            if self.isRingVisible { self.cursorRing.render(in: window, at: point) }
-            if self.isSpotlightOn { self.spotlight.render(in: window, at: point) }
-            if self.isLaserOn { self.laser.render(in: window, at: point) }
+            let data = self.settings.data
+            if self.isRingVisible { self.cursorRing.render(in: window, at: point, settings: data) }
+            if self.isSpotlightOn { self.spotlight.render(in: window, at: point, settings: data) }
+            if self.isLaserOn { self.laser.render(in: window, at: point, settings: data) }
         }
-        cursorRing.color = ringColor.nsColor
-        laser.color = laserColor.nsColor
 
         NotificationCenter.default.addObserver(
             self,
@@ -200,38 +199,6 @@ final class OverlayController: ObservableObject {
         setTool(all[(index + 1) % all.count])
     }
 
-    /// Set the color used for new strokes (existing strokes keep their color).
-    func setColor(_ color: PenColor) {
-        activeColor = color
-        windows.forEach { $0.annotationView?.strokeColor = color.nsColor }
-    }
-
-    /// Set the cursor-ring color (independent of the pen ink color).
-    func setRingColor(_ color: PenColor) {
-        ringColor = color
-        cursorRing.color = color.nsColor
-    }
-
-    /// Advance the ring color to the next palette entry.
-    func cycleRingColor() {
-        let all = PenColor.allCases
-        guard let index = all.firstIndex(of: ringColor) else { return }
-        setRingColor(all[(index + 1) % all.count])
-    }
-
-    /// Set the laser color (independent of the ring and pen ink colors).
-    func setLaserColor(_ color: PenColor) {
-        laserColor = color
-        laser.color = color.nsColor
-    }
-
-    /// Advance the laser color to the next palette entry.
-    func cycleLaserColor() {
-        let all = PenColor.allCases
-        guard let index = all.firstIndex(of: laserColor) else { return }
-        setLaserColor(all[(index + 1) % all.count])
-    }
-
     // MARK: - Toolbar
 
     func toggleToolbar() {
@@ -251,7 +218,7 @@ final class OverlayController: ObservableObject {
 
     private func ensureToolbar() {
         guard toolbarPanel == nil else { return }
-        toolbarPanel = ToolbarPanel(controller: self)
+        toolbarPanel = ToolbarPanel(controller: self, settings: settings)
     }
 
     // MARK: - Window management
@@ -264,7 +231,7 @@ final class OverlayController: ObservableObject {
 
     private func configureWindows() {
         for window in windows {
-            window.annotationView?.strokeColor = activeColor.nsColor
+            window.annotationView?.settings = settings
             window.annotationView?.tool = activeTool
             window.annotationView?.autoFadeEnabled = isAutoFade
             window.annotationView?.onStrokeFinished = { [weak self] strokeView, id in

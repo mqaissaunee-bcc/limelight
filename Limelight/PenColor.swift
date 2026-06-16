@@ -2,11 +2,11 @@
 //  PenColor.swift
 //  Limelight
 //
-//  The fixed palette of stroke colors offered by the toolbar swatches. Edit the
-//  cases to change which colors are available.
+//  The fixed palette of quick-pick colors offered by the toolbar swatches and
+//  the ring/laser color cycle buttons. Backed by RGBAColor presets so the values
+//  match the Settings model exactly (for swatch-selection highlighting).
 //
 
-import AppKit
 import SwiftUI
 
 enum PenColor: String, CaseIterable, Identifiable {
@@ -14,7 +14,7 @@ enum PenColor: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    var nsColor: NSColor {
+    var rgba: RGBAColor {
         switch self {
         case .red:    return .systemRed
         case .orange: return .systemOrange
@@ -24,5 +24,5 @@ enum PenColor: String, CaseIterable, Identifiable {
         }
     }
 
-    var color: Color { Color(nsColor) }
+    var color: Color { rgba.color }
 }

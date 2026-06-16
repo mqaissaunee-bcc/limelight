@@ -15,7 +15,7 @@ final class ToolbarPanel: NSPanel {
     /// Frame origin captured at the start of a drag gesture.
     private var dragAnchor: NSPoint?
 
-    init(controller: OverlayController) {
+    init(controller: OverlayController, settings: Settings) {
         super.init(
             contentRect: NSRect(x: 0, y: 0, width: 320, height: 44),
             styleMask: [.borderless, .nonactivatingPanel],
@@ -37,7 +37,7 @@ final class ToolbarPanel: NSPanel {
         hasShadow = true
         ignoresMouseEvents = false
 
-        let root = ToolbarView(controller: controller) { [weak self] translation, ended in
+        let root = ToolbarView(controller: controller, settings: settings) { [weak self] translation, ended in
             self?.handleDrag(translation: translation, ended: ended)
         }
         let host = NSHostingController(rootView: root)

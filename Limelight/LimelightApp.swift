@@ -7,7 +7,8 @@ struct LimelightApp: App {
 
     var body: some Scene {
         MenuBarExtra("Limelight", systemImage: "cursorarrow.rays") {
-            MenuContent(overlay: appDelegate.overlayController)
+            MenuContent(overlay: appDelegate.overlayController,
+                        openPreferences: { appDelegate.preferences.show() })
         }
         .menuBarExtraStyle(.menu)
     }
@@ -15,6 +16,7 @@ struct LimelightApp: App {
 
 private struct MenuContent: View {
     @ObservedObject var overlay: OverlayController
+    var openPreferences: () -> Void
 
     var body: some View {
         Button("\(overlay.isRingVisible ? "Cursor Ring: On" : "Cursor Ring: Off")  \(HotKeyManager.toggleRing.displayLabel)") {
@@ -39,6 +41,8 @@ private struct MenuContent: View {
             overlay.toggleToolbar()
         }
         Divider()
+        Button("Preferences…") { openPreferences() }
+            .keyboardShortcut(",", modifiers: .command)
         Button("Quit Limelight") { NSApplication.shared.terminate(nil) }
             .keyboardShortcut("q")
     }

@@ -3,9 +3,9 @@
 //  Limelight
 //
 //  A laser-pointer: a bright glowing dot with a short fading trail that follows
-//  the cursor, for transient pointing without leaving permanent ink. A pure
-//  renderer driven by the shared CursorTracker loop: render(in:at:) each tick,
-//  hide() when turned off. Distinct from the persistent CursorRing.
+//  the cursor, for transient pointing without permanent ink. A pure renderer
+//  driven by the shared CursorTracker loop, reading dot size, color, and trail
+//  duration live from settings. Distinct from the persistent CursorRing.
 //
 
 import AppKit
@@ -14,32 +14,13 @@ import QuartzCore
 @MainActor
 final class Laser {
 
-    // MARK: - Appearance (tweak these freely)
-
-    /// Diameter of the bright head dot, in points.
-    static let dotDiameter: CGFloat = 10
-    /// Default laser color.
-    static let defaultColor: NSColor = .systemRed
-    /// Blur radius of the head dot's soft outer glow, in points.
+    /// Blur radius of the head dot's soft outer glow, in points (not a setting).
     static let glowRadius: CGFloat = 8
-    /// How long the trail lingers before fully fading, in seconds.
-    static let trailDuration: CFTimeInterval = 0.4
-
-    /// Live laser color; settable independently of the ring and pen ink colors.
-    var color: NSColor = Laser.defaultColor {
-        didSet { laserLayer.color = color }
-    }
 
     private let laserLayer = LaserLayer()
     private var samples: [LaserSample] = []
 
-    init() {
-        laserLayer.color = color
-    }
-
-    /// Draw the dot + trail on the window under the cursor, hopping between
-    /// screens (the trail restarts when the cursor changes monitors).
-    func render(in window: OverlayWindow, at point: CGPoint) {
+    func render(in window: OverlayWindow, at point: CGPoint, settings: SettingsData) {
         guard let hostLayer = window.contentView?.layer else { return }
 
         if laserLayer.superlayer !== hostLayer {
@@ -51,12 +32,16 @@ final class Laser {
         }
 
         let now = CACurrentMediaTime()
+        let trail = settings.laserTrailDuration
         samples.append(LaserSample(point: point, time: now))
-        samples.removeAll { now - $0.time > Self.trailDuration }
+        samples.removeAll { now - $0.time > trail }
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         laserLayer.frame = hostLayer.bounds
+        laserLayer.dotDiameter = CGFloat(settings.laserDotSize)
+        laserLayer.color = settings.laserColor.nsColor
+        laserLayer.trailDuration = trail
         laserLayer.samples = samples
         laserLayer.now = now
         laserLayer.setNeedsDisplay()
@@ -79,10 +64,12 @@ private final class LaserLayer: CALayer {
 
     var samples: [LaserSample] = []
     var now: CFTimeInterval = 0
-    var color: NSColor = Laser.defaultColor
+    var dotDiameter: CGFloat = 10
+    var color: NSColor = .systemRed
+    var trailDuration: CFTimeInterval = 0.4
 
     override func draw(in ctx: CGContext) {
-        guard !samples.isEmpty else { return }
+        guard !samples.isEmpty, trailDuration > 0 else { return }
         let color = self.color
 
         // Trail: round-capped segments between recent points, tapering and
@@ -94,10 +81,10 @@ private final class LaserLayer: CALayer {
                 let a = samples[i - 1].point
                 let b = samples[i].point
                 let age = now - samples[i].time
-                let t = max(0, 1 - age / Laser.trailDuration) // 1 newest -> 0 oldest
+                let t = max(0, 1 - age / trailDuration) // 1 newest -> 0 oldest
                 if t <= 0 { continue }
                 ctx.setStrokeColor(color.withAlphaComponent(t * t).cgColor)
-                ctx.setLineWidth(Laser.dotDiameter * (0.2 + 0.8 * t))
+                ctx.setLineWidth(dotDiameter * (0.2 + 0.8 * t))
                 ctx.move(to: a)
                 ctx.addLine(to: b)
                 ctx.strokePath()
@@ -106,7 +93,7 @@ private final class LaserLayer: CALayer {
 
         // Head dot with a soft glow, plus a lighter hot center.
         guard let head = samples.last?.point else { return }
-        let d = Laser.dotDiameter
+        let d = dotDiameter
         let dotRect = CGRect(x: head.x - d / 2, y: head.y - d / 2, width: d, height: d)
 
         ctx.saveGState()

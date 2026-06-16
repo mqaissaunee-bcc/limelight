@@ -15,26 +15,14 @@ import AppKit
 
 final class AnnotationView: NSView {
 
-    // MARK: - Default stroke style (tweak these freely)
+    /// The highlighter is this many times thicker than the default width. (The
+    /// default stroke width itself is a user setting; this multiple keeps the
+    /// highlighter reliably thicker than the pen.)
+    static let highlighterWidthMultiple: CGFloat = 4.5
 
-    static let defaultColor: NSColor = .systemRed
-    /// Width used by the pen and all shape tools.
-    static let penWidth: CGFloat = 4
-    /// Width used by the highlighter (thicker than the pen).
-    static let highlighterWidth: CGFloat = 18
-    /// Opacity of highlighter strokes, 0...1.
-    static let highlighterOpacity: CGFloat = 0.35
-
-    // MARK: - Auto-fade timing (tweak these freely)
-
-    /// How long a stroke stays fully visible before it begins to fade.
-    static let fadeHoldDelay: TimeInterval = 2.5
-    /// How long the fade-to-transparent animation runs.
-    static let fadeDuration: TimeInterval = 1.0
-
-    /// Color applied to NEW strokes. Set by the controller when a toolbar swatch
-    /// is chosen; existing strokes keep their own stored color.
-    var strokeColor: NSColor = AnnotationView.defaultColor
+    /// Live tunables. Read at draw/commit/fade time so new strokes use the
+    /// current settings; existing strokes keep the values they were drawn with.
+    weak var settings: Settings?
 
     /// The active drawing tool. Set by the controller; persists across strokes.
     var tool: DrawingTool = .pen
@@ -64,6 +52,10 @@ final class AnnotationView: NSView {
     private var dragTool: DrawingTool?
     private var freehandPoints: [CGPoint] = []
     private var activeLayer: CAShapeLayer?
+    // Style resolved from settings when the stroke begins (so it's stable for
+    // the whole stroke even if settings change mid-drag).
+    private var activeColor: NSColor = .systemRed
+    private var activeWidth: CGFloat = 4
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -119,12 +111,15 @@ final class AnnotationView: NSView {
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         let currentTool = tool
+        let data = settings?.data ?? SettingsData()
 
         dragStart = point
         dragTool = currentTool
         freehandPoints = [point]
+        activeColor = data.annotationColor.nsColor
+        activeWidth = width(for: currentTool, data: data)
 
-        let layer = makeStrokeLayer(for: currentTool)
+        let layer = makeStrokeLayer(for: currentTool, highlighterOpacity: data.highlighterOpacity)
         self.layer?.addSublayer(layer)
         activeLayer = layer
 
@@ -147,7 +142,7 @@ final class AnnotationView: NSView {
         let geometry = geometry(for: dragTool, start: dragStart, current: point)
         activeLayer.path = StrokePath.cgPath(tool: dragTool, geometry: geometry)
 
-        let stroke = Stroke(tool: dragTool, color: strokeColor, width: width(for: dragTool), geometry: geometry)
+        let stroke = Stroke(tool: dragTool, color: activeColor, width: activeWidth, geometry: geometry)
         let item = LiveStroke(stroke: stroke, layer: activeLayer)
         strokes.append(item)
 
@@ -191,19 +186,21 @@ final class AnnotationView: NSView {
                width: abs(a.x - b.x), height: abs(a.y - b.y))
     }
 
-    private func width(for tool: DrawingTool) -> CGFloat {
-        tool == .highlighter ? Self.highlighterWidth : Self.penWidth
+    private func width(for tool: DrawingTool, data: SettingsData) -> CGFloat {
+        let base = CGFloat(data.annotationWidth)
+        return tool == .highlighter ? base * Self.highlighterWidthMultiple : base
     }
 
     // MARK: - Auto-fade
 
     private func scheduleFade(_ item: LiveStroke) {
+        let hold = settings?.data.fadeHoldDelay ?? SettingsData().fadeHoldDelay
         let work = DispatchWorkItem { [weak self, weak item] in
             guard let self, let item else { return }
             self.beginFade(item)
         }
         item.fadeWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.fadeHoldDelay, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + hold, execute: work)
     }
 
     private func beginFade(_ item: LiveStroke) {
@@ -220,7 +217,7 @@ final class AnnotationView: NSView {
         // translucent highlighter) so it fades smoothly to nothing.
         fade.fromValue = item.layer.opacity
         fade.toValue = 0.0
-        fade.duration = Self.fadeDuration
+        fade.duration = settings?.data.fadeDuration ?? SettingsData().fadeDuration
         fade.isRemovedOnCompletion = false
         fade.fillMode = .forwards
         item.layer.add(fade, forKey: "autoFade")
@@ -264,11 +261,11 @@ final class AnnotationView: NSView {
 
     // MARK: - Helpers
 
-    private func makeStrokeLayer(for tool: DrawingTool) -> CAShapeLayer {
+    private func makeStrokeLayer(for tool: DrawingTool, highlighterOpacity: Double) -> CAShapeLayer {
         let layer = CAShapeLayer()
         layer.fillColor = nil
-        layer.strokeColor = strokeColor.cgColor
-        layer.lineWidth = width(for: tool)
+        layer.strokeColor = activeColor.cgColor
+        layer.lineWidth = activeWidth
         layer.lineCap = .round
         layer.lineJoin = .round
         layer.contentsScale = window?.backingScaleFactor ?? 2
@@ -276,7 +273,7 @@ final class AnnotationView: NSView {
         if tool == .highlighter {
             // Translucent, and multiply-composited so overlapping highlighter
             // strokes darken naturally.
-            layer.opacity = Float(Self.highlighterOpacity)
+            layer.opacity = Float(highlighterOpacity)
             layer.compositingFilter = "multiplyBlendMode"
         }
         return layer

@@ -12,6 +12,7 @@ import SwiftUI
 struct ToolbarView: View {
 
     @ObservedObject var controller: OverlayController
+    @ObservedObject var settings: Settings
 
     /// Reports drag-handle movement to the panel: (cumulative translation, ended).
     var onDrag: (CGSize, Bool) -> Void
@@ -91,7 +92,7 @@ struct ToolbarView: View {
         HStack(spacing: 6) {
             ForEach(PenColor.allCases) { pen in
                 Button {
-                    controller.setColor(pen)
+                    settings.data.annotationColor = pen.rgba
                 } label: {
                     Circle()
                         .fill(pen.color)
@@ -100,7 +101,7 @@ struct ToolbarView: View {
                         .overlay(
                             Circle().strokeBorder(
                                 Color.primary,
-                                lineWidth: controller.activeColor == pen ? 2 : 0
+                                lineWidth: settings.data.annotationColor == pen.rgba ? 2 : 0
                             )
                         )
                 }
@@ -112,11 +113,11 @@ struct ToolbarView: View {
 
     private var ringColorButton: some View {
         Button {
-            controller.cycleRingColor()
+            settings.data.ringColor = nextPaletteColor(after: settings.data.ringColor)
         } label: {
             Image(systemName: "circle")
                 .font(.system(size: 16, weight: .bold))
-                .foregroundStyle(controller.ringColor.color)
+                .foregroundStyle(settings.data.ringColor.color)
                 .frame(width: 26, height: 28)
                 .contentShape(Rectangle())
         }
@@ -126,16 +127,26 @@ struct ToolbarView: View {
 
     private var laserColorButton: some View {
         Button {
-            controller.cycleLaserColor()
+            settings.data.laserColor = nextPaletteColor(after: settings.data.laserColor)
         } label: {
             Image(systemName: "circle.fill")
                 .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(controller.laserColor.color)
+                .foregroundStyle(settings.data.laserColor.color)
                 .frame(width: 26, height: 28)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .help("Laser color (click to cycle)")
+    }
+
+    /// Advance to the next palette color; if the current color isn't in the
+    /// palette (e.g. set via the Preferences ColorPicker), start at the first.
+    private func nextPaletteColor(after current: RGBAColor) -> RGBAColor {
+        let all = PenColor.allCases
+        if let index = all.firstIndex(where: { $0.rgba == current }) {
+            return all[(index + 1) % all.count].rgba
+        }
+        return all[0].rgba
     }
 
     private var divider: some View {
