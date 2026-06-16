@@ -22,6 +22,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             toggleAnnotation: { [overlayController] in overlayController.toggleAnnotation() },
             toggleRing:       { [overlayController] in overlayController.toggleRing() },
             toggleSpotlight:  { [overlayController] in overlayController.toggleSpotlight() },
+            toggleLaser:      { [overlayController] in overlayController.toggleLaser() },
+            toggleAutoFade:   { [overlayController] in overlayController.toggleAutoFade() },
+            cycleTool:        { [overlayController] in overlayController.cycleTool() },
             undo:             { [overlayController] in overlayController.undo() },
             clear:            { [overlayController] in overlayController.clear() }
         )

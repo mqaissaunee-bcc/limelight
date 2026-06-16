@@ -19,14 +19,28 @@ final class CursorRing {
     static let radius: CGFloat = 30
     /// Stroke width of the ring outline, in points.
     static let strokeWidth: CGFloat = 4
-    /// Ring color (accent). Yellow/orange reads well over most content.
-    static let color: NSColor = .systemYellow
+    /// Default ring color (accent). Yellow/orange reads well over most content.
+    static let defaultColor: NSColor = .systemYellow
     /// Overall opacity of the ring, 0...1.
     static let opacity: Float = 0.9
     /// Blur radius of the soft outer glow, in points.
     static let glowRadius: CGFloat = 8
 
+    /// Live ring color; settable independently of the pen ink color.
+    var color: NSColor = CursorRing.defaultColor {
+        didSet { applyColor() }
+    }
+
     private let ringLayer: CAShapeLayer = CursorRing.makeRingLayer()
+
+    init() {
+        applyColor()
+    }
+
+    private func applyColor() {
+        ringLayer.strokeColor = color.cgColor
+        ringLayer.shadowColor = color.cgColor
+    }
 
     /// Position the ring on the window under the cursor, hopping it between
     /// screens as needed. Implicit animations are disabled for tight tracking.
@@ -59,13 +73,12 @@ final class CursorRing {
         layer.zPosition = 1000
 
         layer.fillColor = nil
-        layer.strokeColor = color.cgColor
         layer.lineWidth = strokeWidth
         layer.opacity = opacity
 
         // Soft outer glow. The shadow is rendered outside the layer bounds;
-        // masksToBounds stays false (the default) so it isn't clipped.
-        layer.shadowColor = color.cgColor
+        // masksToBounds stays false (the default) so it isn't clipped. Stroke
+        // and shadow colors are applied per-instance in applyColor().
         layer.shadowRadius = glowRadius
         layer.shadowOpacity = 1
         layer.shadowOffset = .zero

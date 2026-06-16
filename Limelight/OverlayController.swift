@@ -17,22 +17,38 @@ final class OverlayController: ObservableObject {
     @Published private(set) var isRingVisible = false
     /// Drives the "Spotlight" menu label and toolbar button.
     @Published private(set) var isSpotlightOn = false
+    /// Drives the "Laser" menu label and toolbar button.
+    @Published private(set) var isLaserOn = false
     /// Drives the "Annotation" menu label.
     @Published private(set) var isAnnotating = false
+    /// When on, newly completed strokes fade out and remove themselves.
+    @Published private(set) var isAutoFade = false
     /// Drives the "Toolbar" menu label and the toolbar panel's visibility.
     @Published private(set) var isToolbarVisible = false
     /// The color applied to new strokes; drives the toolbar swatch selection.
     @Published private(set) var activeColor: PenColor = .red
+    /// The active drawing tool; drives the toolbar tool selection.
+    @Published private(set) var activeTool: DrawingTool = .pen
+    /// The cursor-ring color, set independently of the pen ink color.
+    @Published private(set) var ringColor: PenColor = .yellow
+    /// The laser-pointer color, set independently of the ring and pen ink.
+    @Published private(set) var laserColor: PenColor = .red
 
     private var windows: [OverlayWindow] = []
     private let tracker = CursorTracker()
     private let cursorRing = CursorRing()
     private let spotlight = Spotlight()
+    private let laser = Laser()
     private var toolbarPanel: ToolbarPanel?
 
-    /// Views in the order their most-recent strokes were drawn, so undo removes
-    /// the single most recently drawn stroke across all displays.
-    private var strokeOrder: [AnnotationView] = []
+    /// Strokes in draw order (by id), so undo removes the single most recently
+    /// drawn stroke across all displays. Entries for strokes that have since
+    /// faded or been cleared are simply skipped.
+    private struct UndoEntry {
+        weak var view: AnnotationView?
+        let id: UUID
+    }
+    private var undoStack: [UndoEntry] = []
 
     init() {
         // One tracking loop drives both cursor-following features. It reads the
@@ -42,7 +58,10 @@ final class OverlayController: ObservableObject {
             guard let self else { return }
             if self.isRingVisible { self.cursorRing.render(in: window, at: point) }
             if self.isSpotlightOn { self.spotlight.render(in: window, at: point) }
+            if self.isLaserOn { self.laser.render(in: window, at: point) }
         }
+        cursorRing.color = ringColor.nsColor
+        laser.color = laserColor.nsColor
 
         NotificationCenter.default.addObserver(
             self,
@@ -96,9 +115,29 @@ final class OverlayController: ObservableObject {
         updateOverlayState()
     }
 
-    /// Run the shared tracking loop while either cursor-following feature is on.
+    // MARK: - Laser pointer
+
+    func toggleLaser() {
+        isLaserOn ? hideLaser() : showLaser()
+    }
+
+    func showLaser() {
+        ensureWindows()
+        isLaserOn = true
+        updateOverlayState()
+        updateTracking()
+    }
+
+    func hideLaser() {
+        isLaserOn = false
+        laser.hide()
+        updateTracking()
+        updateOverlayState()
+    }
+
+    /// Run the shared tracking loop while any cursor-following feature is on.
     private func updateTracking() {
-        if isRingVisible || isSpotlightOn {
+        if isRingVisible || isSpotlightOn || isLaserOn {
             tracker.start()
         } else {
             tracker.stop()
@@ -125,21 +164,72 @@ final class OverlayController: ObservableObject {
     }
 
     /// Remove the single most recently drawn stroke (across all displays).
+    /// Skips entries whose stroke has already faded or been cleared.
     func undo() {
-        guard let view = strokeOrder.popLast() else { return }
-        view.undoLastStroke()
+        while let entry = undoStack.popLast() {
+            if let view = entry.view, view.removeStroke(id: entry.id) {
+                return
+            }
+        }
     }
 
     /// Remove every stroke on every display.
     func clear() {
         windows.forEach { $0.annotationView?.clearStrokes() }
-        strokeOrder.removeAll()
+        undoStack.removeAll()
+    }
+
+    // MARK: - Auto-fade
+
+    func toggleAutoFade() {
+        isAutoFade.toggle()
+        windows.forEach { $0.annotationView?.autoFadeEnabled = isAutoFade }
+    }
+
+    // MARK: - Drawing tool
+
+    func setTool(_ tool: DrawingTool) {
+        activeTool = tool
+        windows.forEach { $0.annotationView?.tool = tool }
+    }
+
+    /// Advance to the next tool (⌃⌥T). The selection persists across strokes.
+    func cycleTool() {
+        let all = DrawingTool.allCases
+        guard let index = all.firstIndex(of: activeTool) else { return }
+        setTool(all[(index + 1) % all.count])
     }
 
     /// Set the color used for new strokes (existing strokes keep their color).
     func setColor(_ color: PenColor) {
         activeColor = color
         windows.forEach { $0.annotationView?.strokeColor = color.nsColor }
+    }
+
+    /// Set the cursor-ring color (independent of the pen ink color).
+    func setRingColor(_ color: PenColor) {
+        ringColor = color
+        cursorRing.color = color.nsColor
+    }
+
+    /// Advance the ring color to the next palette entry.
+    func cycleRingColor() {
+        let all = PenColor.allCases
+        guard let index = all.firstIndex(of: ringColor) else { return }
+        setRingColor(all[(index + 1) % all.count])
+    }
+
+    /// Set the laser color (independent of the ring and pen ink colors).
+    func setLaserColor(_ color: PenColor) {
+        laserColor = color
+        laser.color = color.nsColor
+    }
+
+    /// Advance the laser color to the next palette entry.
+    func cycleLaserColor() {
+        let all = PenColor.allCases
+        guard let index = all.firstIndex(of: laserColor) else { return }
+        setLaserColor(all[(index + 1) % all.count])
     }
 
     // MARK: - Toolbar
@@ -175,8 +265,10 @@ final class OverlayController: ObservableObject {
     private func configureWindows() {
         for window in windows {
             window.annotationView?.strokeColor = activeColor.nsColor
-            window.annotationView?.onStrokeFinished = { [weak self] view in
-                self?.strokeOrder.append(view)
+            window.annotationView?.tool = activeTool
+            window.annotationView?.autoFadeEnabled = isAutoFade
+            window.annotationView?.onStrokeFinished = { [weak self] strokeView, id in
+                self?.undoStack.append(UndoEntry(view: strokeView, id: id))
             }
             window.annotationView?.onEscape = { [weak self] in
                 self?.stopAnnotating()
@@ -187,7 +279,7 @@ final class OverlayController: ObservableObject {
     /// Apply the combined ring/annotation state to every window: visibility,
     /// click-through, and crosshair cursor.
     private func updateOverlayState() {
-        let shouldShow = isRingVisible || isAnnotating || isSpotlightOn
+        let shouldShow = isRingVisible || isAnnotating || isSpotlightOn || isLaserOn
         for window in windows {
             // Capture the mouse only while annotating; otherwise pass clicks
             // through even if the ring is on.
@@ -223,10 +315,10 @@ final class OverlayController: ObservableObject {
     /// Rebuild overlays when displays are added/removed or rearranged. Existing
     /// strokes live in the old windows and are dropped with them.
     @objc private func screenParametersChanged() {
-        let wasShowing = isRingVisible || isAnnotating || isSpotlightOn
+        let wasShowing = isRingVisible || isAnnotating || isSpotlightOn || isLaserOn
         windows.forEach { $0.orderOut(nil) }
         windows = NSScreen.screens.map { OverlayWindow(screen: $0) }
-        strokeOrder.removeAll()
+        undoStack.removeAll()
         configureWindows()
         if wasShowing { updateOverlayState() }
     }

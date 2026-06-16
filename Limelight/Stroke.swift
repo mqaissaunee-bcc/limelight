@@ -2,14 +2,23 @@
 //  Stroke.swift
 //  Limelight
 //
-//  A single freehand annotation stroke, stored as a value object (geometry plus
-//  how to draw it) so undo/clear can operate on whole strokes cleanly.
+//  A single committed annotation, stored as a value object (tool + style +
+//  geometry) so undo/clear can operate on whole strokes, and so each can be
+//  rendered as its own CAShapeLayer.
 //
 
 import AppKit
 
+/// The geometry a stroke carries, by tool family.
+enum StrokeGeometry {
+    case freehand([CGPoint])                    // pen, highlighter
+    case segment(start: CGPoint, end: CGPoint)  // line, arrow
+    case rect(CGRect)                           // rectangle, ellipse
+}
+
 struct Stroke {
-    var path: NSBezierPath
+    var tool: DrawingTool
     var color: NSColor
     var width: CGFloat
+    var geometry: StrokeGeometry
 }

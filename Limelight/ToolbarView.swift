@@ -22,17 +22,35 @@ struct ToolbarView: View {
             divider
 
             // Annotation toggle — the click-to-exit control.
-            toggle(systemImage: "highlighter", isOn: controller.isAnnotating) {
+            toggle(systemImage: "square.and.pencil", isOn: controller.isAnnotating) {
                 controller.toggleAnnotation()
             }
+            // Auto-fade ink toggle.
+            toggle(systemImage: "timer", isOn: controller.isAutoFade) {
+                controller.toggleAutoFade()
+            }
+            divider
+
+            // Drawing tools — the active one is highlighted; ⌃⌥T cycles them.
+            ForEach(DrawingTool.allCases) { toolButton($0) }
+            divider
+
             // Cursor ring toggle.
             toggle(systemImage: "smallcircle.filled.circle", isOn: controller.isRingVisible) {
                 controller.toggleRing()
             }
+            // Ring color (independent of pen ink) — click to cycle the palette.
+            ringColorButton
             // Spotlight / dim toggle.
             toggle(systemImage: "flashlight.on.fill", isOn: controller.isSpotlightOn) {
                 controller.toggleSpotlight()
             }
+            // Laser pointer toggle.
+            toggle(systemImage: "rays", isOn: controller.isLaserOn) {
+                controller.toggleLaser()
+            }
+            // Laser color (independent of ring and pen ink) — click to cycle.
+            laserColorButton
             divider
 
             action(systemImage: "arrow.uturn.backward") { controller.undo() }
@@ -92,10 +110,57 @@ struct ToolbarView: View {
         }
     }
 
+    private var ringColorButton: some View {
+        Button {
+            controller.cycleRingColor()
+        } label: {
+            Image(systemName: "circle")
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(controller.ringColor.color)
+                .frame(width: 26, height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Ring color (click to cycle)")
+    }
+
+    private var laserColorButton: some View {
+        Button {
+            controller.cycleLaserColor()
+        } label: {
+            Image(systemName: "circle.fill")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(controller.laserColor.color)
+                .frame(width: 26, height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Laser color (click to cycle)")
+    }
+
     private var divider: some View {
         Rectangle()
             .fill(Color.primary.opacity(0.15))
             .frame(width: 1, height: 22)
+    }
+
+    private func toolButton(_ drawingTool: DrawingTool) -> some View {
+        let isOn = controller.activeTool == drawingTool
+        return Button {
+            controller.setTool(drawingTool)
+        } label: {
+            Image(systemName: drawingTool.symbolName)
+                .font(.system(size: 14, weight: .medium))
+                .frame(width: 28, height: 28)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(isOn ? Color.accentColor : Color.clear)
+                )
+                .foregroundStyle(isOn ? Color.white : Color.primary)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(drawingTool.label)
     }
 
     private func toggle(systemImage: String, isOn: Bool, action: @escaping () -> Void) -> some View {
