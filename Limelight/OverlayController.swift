@@ -153,8 +153,8 @@ final class OverlayController: ObservableObject {
         ensureWindows()
         isAnnotating = true
         updateOverlayState()
-        // The toolbar is the click-to-exit control, so always show it here.
-        showToolbar()
+        // Toolbar visibility is intentionally decoupled from annotation mode:
+        // the bar only appears when the user summons it (⌃⌥H or the menu).
     }
 
     func stopAnnotating() {
@@ -207,13 +207,22 @@ final class OverlayController: ObservableObject {
 
     func showToolbar() {
         ensureToolbar()
-        toolbarPanel?.orderFrontRegardless()
+        toolbarPanel?.present()
         isToolbarVisible = true
+        settings.data.toolbarVisible = true
     }
 
     func hideToolbar() {
-        toolbarPanel?.orderOut(nil)
+        toolbarPanel?.dismiss()
         isToolbarVisible = false
+        settings.data.toolbarVisible = false
+    }
+
+    /// Reopen the toolbar at launch if it was visible when the app last quit.
+    func restoreToolbar() {
+        if settings.data.toolbarVisible {
+            showToolbar()
+        }
     }
 
     private func ensureToolbar() {

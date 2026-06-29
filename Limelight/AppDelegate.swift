@@ -38,8 +38,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             toggleAutoFade:   { [overlayController] in overlayController.toggleAutoFade() },
             cycleTool:        { [overlayController] in overlayController.cycleTool() },
             undo:             { [overlayController] in overlayController.undo() },
-            clear:            { [overlayController] in overlayController.clear() }
+            clear:            { [overlayController] in overlayController.clear() },
+            toggleToolbar:    { [overlayController] in overlayController.toggleToolbar() }
         )
+
+        // Reopen the toolbar where/how it was last left, if it was showing.
+        overlayController.restoreToolbar()
     }
 
     func applicationWillTerminate(_ notification: Notification) {

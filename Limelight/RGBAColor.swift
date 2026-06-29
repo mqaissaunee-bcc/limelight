@@ -40,6 +40,20 @@ struct RGBAColor: Codable, Equatable {
 
     var cgColor: CGColor { nsColor.cgColor }
     var color: Color { Color(nsColor: nsColor) }
+
+    /// Perceived luminance (0…1), used to pick a legible foreground over this
+    /// color (e.g. black text on yellow, white text on red).
+    var luminance: Double { 0.299 * red + 0.587 * green + 0.114 * blue }
+
+    /// True for pale colors that need dark — not white — content over them.
+    var isLight: Bool { luminance > 0.6 }
+
+    /// A copy darkened toward black, for legibility when this color is used as
+    /// foreground over a light/translucent background.
+    func darkened(_ amount: Double) -> Color {
+        Color(.sRGB, red: red * (1 - amount), green: green * (1 - amount),
+              blue: blue * (1 - amount), opacity: 1)
+    }
 }
 
 // Presets matching Apple's system colors (sRGB), used as defaults and by the
@@ -50,4 +64,5 @@ extension RGBAColor {
     static let systemYellow = RGBAColor(red: 1.0,   green: 0.8,   blue: 0.0)
     static let systemGreen  = RGBAColor(red: 0.204, green: 0.780, blue: 0.349)
     static let systemBlue   = RGBAColor(red: 0.0,   green: 0.478, blue: 1.0)
+    static let systemTeal   = RGBAColor(red: 0.188, green: 0.690, blue: 0.780)
 }

@@ -47,4 +47,13 @@ enum DrawingTool: String, CaseIterable, Identifiable {
     var isFreehand: Bool {
         self == .pen || self == .highlighter
     }
+
+    /// True for the shape tools folded behind the toolbar's "Shapes" popover.
+    var isShape: Bool { !isFreehand }
+
+    /// The freehand tools shown as primary buttons in the annotation section.
+    static let primaries: [DrawingTool] = [.pen, .highlighter]
+
+    /// The shape tools collapsed behind the "Shapes" popover.
+    static let shapes: [DrawingTool] = [.line, .arrow, .rectangle, .ellipse]
 }

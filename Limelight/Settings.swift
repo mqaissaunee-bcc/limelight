@@ -36,6 +36,18 @@ struct SettingsData: Codable, Equatable {
     // Auto-fade
     var fadeHoldDelay: Double = 2.5
     var fadeDuration: Double = 1.0
+
+    // Toolbar UI state (not a tunable, but persisted so the bar reopens where
+    // and how it was left).
+    /// Whether the floating toolbar is shown. Decoupled from annotation mode.
+    var toolbarVisible: Bool = false
+    /// Horizontal vs vertical layout.
+    var toolbarOrientation: ToolbarOrientation = .horizontal
+    /// Screen edge the bar is docked to; nil means floating at the saved origin.
+    var toolbarDockedEdge: ToolbarEdge? = .top
+    /// Saved bottom-left origin in screen coordinates (nil → default placement).
+    var toolbarOriginX: Double? = nil
+    var toolbarOriginY: Double? = nil
 }
 
 @MainActor

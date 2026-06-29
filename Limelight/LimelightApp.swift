@@ -37,7 +37,7 @@ private struct MenuContent: View {
         Button("Undo  \(HotKeyManager.undo.displayLabel)") { overlay.undo() }
         Button("Clear  \(HotKeyManager.clear.displayLabel)") { overlay.clear() }
         Divider()
-        Button(overlay.isToolbarVisible ? "Hide Toolbar" : "Show Toolbar") {
+        Button("\(overlay.isToolbarVisible ? "Hide Toolbar" : "Show Toolbar")  \(HotKeyManager.toggleToolbar.displayLabel)") {
             overlay.toggleToolbar()
         }
         Divider()

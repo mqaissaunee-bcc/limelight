@@ -33,6 +33,7 @@ final class HotKeyManager: NSObject {
     static let cycleTool        = Shortcut(keyCode: UInt32(kVK_ANSI_T), carbonModifiers: controlOption, displayLabel: "⌃⌥T")
     static let undo             = Shortcut(keyCode: UInt32(kVK_ANSI_Z), carbonModifiers: controlOption, displayLabel: "⌃⌥Z")
     static let clear            = Shortcut(keyCode: UInt32(kVK_ANSI_C), carbonModifiers: controlOption, displayLabel: "⌃⌥C")
+    static let toggleToolbar    = Shortcut(keyCode: UInt32(kVK_ANSI_H), carbonModifiers: controlOption, displayLabel: "⌃⌥H")
 
     /// Four-char signature identifying this app's hotkeys ('LMLT').
     private static let signature = OSType(0x4C4D4C54)
@@ -53,7 +54,8 @@ final class HotKeyManager: NSObject {
                   toggleAutoFade: @escaping @MainActor () -> Void,
                   cycleTool: @escaping @MainActor () -> Void,
                   undo: @escaping @MainActor () -> Void,
-                  clear: @escaping @MainActor () -> Void) {
+                  clear: @escaping @MainActor () -> Void,
+                  toggleToolbar: @escaping @MainActor () -> Void) {
         installHandler()
         add(Self.toggleAnnotation, action: toggleAnnotation)
         add(Self.toggleRing, action: toggleRing)
@@ -63,6 +65,7 @@ final class HotKeyManager: NSObject {
         add(Self.cycleTool, action: cycleTool)
         add(Self.undo, action: undo)
         add(Self.clear, action: clear)
+        add(Self.toggleToolbar, action: toggleToolbar)
     }
 
     func unregister() {
