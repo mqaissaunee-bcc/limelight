@@ -16,6 +16,10 @@ final class PreferencesController: NSObject {
     private let settings: Settings
     private var window: NSWindow?
 
+    /// Called by the Shortcuts tab as recording starts/stops so the app can
+    /// release its global hotkeys and let the combo reach the recorder.
+    var onHotKeyRecording: (Bool) -> Void = { _ in }
+
     init(settings: Settings) {
         self.settings = settings
         super.init()
@@ -23,7 +27,9 @@ final class PreferencesController: NSObject {
 
     func show() {
         if window == nil {
-            let hosting = NSHostingController(rootView: PreferencesView(settings: settings))
+            let root = PreferencesView(settings: settings,
+                                       onHotKeyRecording: { [weak self] in self?.onHotKeyRecording($0) })
+            let hosting = NSHostingController(rootView: root)
             let created = NSWindow(contentViewController: hosting)
             created.title = "Limelight Preferences"
             created.styleMask = [.titled, .closable]

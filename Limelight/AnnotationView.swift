@@ -13,7 +13,7 @@
 
 import AppKit
 
-final class AnnotationView: NSView {
+final class AnnotationView: NSView, NSTextViewDelegate {
 
     /// The highlighter is this many times thicker than the default width. (The
     /// default stroke width itself is a user setting; this multiple keeps the
@@ -38,6 +38,24 @@ final class AnnotationView: NSView {
         didSet { window?.invalidateCursorRects(for: self) }
     }
 
+    /// Opaque whiteboard backing, or nil for a transparent overlay. Painted on
+    /// the root layer so it sits beneath every stroke sublayer.
+    var backdropColor: NSColor? {
+        didSet { layer?.backgroundColor = backdropColor?.cgColor }
+    }
+
+    /// An image to annotate on the whiteboard. Sits above the backdrop color and
+    /// below every stroke, aspect-fit within the display (board color letterboxes
+    /// around it).
+    var backdropImage: NSImage? {
+        didSet { updateImageLayer() }
+    }
+
+    /// Invoked when the user pastes (⌘V) an image while drawing.
+    var onPasteImage: ((NSImage) -> Void)?
+
+    private let imageLayer = CALayer()
+
     /// Notifies the controller when a stroke finishes (with its id) so undo can
     /// be sequenced across displays in the order strokes were actually drawn.
     var onStrokeFinished: ((AnnotationView, UUID) -> Void)?
@@ -46,6 +64,20 @@ final class AnnotationView: NSView {
     var onEscape: (() -> Void)?
 
     private var strokes: [LiveStroke] = []
+    private var texts: [LiveText] = []
+
+    // In-progress text entry.
+    private var editingText: TextEntryView?
+    private var textAnchor: CGPoint = .zero
+    private var entryFont: NSFont = .systemFont(ofSize: 32)
+    /// Whether the current entry expands LaTeX shorthand on commit (math tool).
+    private var entryExpandsMath = false
+    /// Whether the current entry renders full LaTeX via KaTeX (vs. Unicode).
+    private var entryLatex = false
+
+    /// Requests a KaTeX render of committed LaTeX: (view, latex, anchor top-left,
+    /// point size, color). The controller renders and calls back placeEquation.
+    var onCommitLatex: ((AnnotationView, String, CGPoint, CGFloat, NSColor) -> Void)?
 
     // In-progress drag state.
     private var dragStart: CGPoint?
@@ -75,8 +107,193 @@ final class AnnotationView: NSView {
     override func keyDown(with event: NSEvent) {
         if event.keyCode == 53 { // Escape
             onEscape?()
+            return
+        }
+        // ⌘V pastes an image onto the board.
+        if event.modifierFlags.contains(.command),
+           event.charactersIgnoringModifiers?.lowercased() == "v" {
+            if let image = NSPasteboard.general
+                .readObjects(forClasses: [NSImage.self], options: nil)?.first as? NSImage {
+                onPasteImage?(image)
+            }
+            return
         }
         // Swallow other keys while annotating rather than beeping.
+    }
+
+    // MARK: - Board image
+
+    private func updateImageLayer() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if let image = backdropImage,
+           let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+            imageLayer.contents = cg
+            imageLayer.contentsGravity = .resizeAspect
+            imageLayer.contentsScale = window?.backingScaleFactor ?? 2
+            imageLayer.frame = bounds
+            if imageLayer.superlayer == nil {
+                // Index 0: beneath every stroke, above the backdrop color.
+                layer?.insertSublayer(imageLayer, at: 0)
+            }
+        } else {
+            imageLayer.contents = nil
+            imageLayer.removeFromSuperlayer()
+        }
+        CATransaction.commit()
+    }
+
+    override func layout() {
+        super.layout()
+        imageLayer.frame = bounds
+    }
+
+    // MARK: - Export
+
+    /// Render the board (backdrop, image, and strokes) at full backing
+    /// resolution. On a transparent overlay this yields the ink over alpha.
+    func snapshotImage() -> NSImage? {
+        guard let rep = bitmapImageRepForCachingDisplay(in: bounds) else { return nil }
+        cacheDisplay(in: bounds, to: rep)
+        let image = NSImage(size: bounds.size)
+        image.addRepresentation(rep)
+        return image
+    }
+
+    func snapshotPNG() -> Data? {
+        guard let rep = bitmapImageRepForCachingDisplay(in: bounds) else { return nil }
+        cacheDisplay(in: bounds, to: rep)
+        return rep.representation(using: .png, properties: [:])
+    }
+
+    // MARK: - Text tool
+
+    /// Start editing a new text label anchored (top-left) at `point`.
+    private func beginTextEntry(at point: CGPoint, expandMath: Bool = false) {
+        let data = settings?.data ?? SettingsData()
+        let font = NSFont.systemFont(ofSize: CGFloat(data.textFontSize))
+        entryFont = font
+        entryExpandsMath = expandMath
+        entryLatex = expandMath && data.mathUsesLatex
+        textAnchor = point
+
+        let field = TextEntryView(frame: NSRect(x: point.x, y: point.y - font.pointSize * 1.5,
+                                                width: 120, height: font.pointSize * 1.5))
+        field.font = font
+        field.textColor = data.annotationColor.nsColor
+        field.insertionPointColor = data.annotationColor.nsColor
+        field.isRichText = false
+        field.drawsBackground = true
+        field.backgroundColor = NSColor.gray.withAlphaComponent(0.18)
+        field.textContainerInset = NSSize(width: 3, height: 2)
+        field.isHorizontallyResizable = true
+        field.isVerticallyResizable = true
+        field.textContainer?.widthTracksTextView = false
+        field.textContainer?.containerSize = NSSize(width: CGFloat.greatestFiniteMagnitude,
+                                                    height: CGFloat.greatestFiniteMagnitude)
+        field.delegate = self
+        field.onCommit = { [weak self] in self?.commitTextEntry() }
+        field.onCancel = { [weak self] in self?.cancelTextEntry() }
+
+        addSubview(field)
+        editingText = field
+        window?.makeFirstResponder(field)
+        resizeTextEntry()
+    }
+
+    func textDidChange(_ notification: Notification) {
+        resizeTextEntry()
+    }
+
+    /// Grow the editor to fit its text, keeping the top-left anchored at the
+    /// click point (the view is not flipped, so the origin drops as it grows).
+    private func resizeTextEntry() {
+        guard let field = editingText,
+              let manager = field.layoutManager,
+              let container = field.textContainer else { return }
+        manager.ensureLayout(for: container)
+        let used = manager.usedRect(for: container).size
+        let inset = field.textContainerInset
+        let width = max(used.width + inset.width * 2 + 6, 44)
+        let height = max(used.height + inset.height * 2, entryFont.pointSize * 1.5)
+        field.setFrameSize(NSSize(width: width, height: height))
+        field.setFrameOrigin(NSPoint(x: textAnchor.x, y: textAnchor.y - height))
+    }
+
+    /// Bake the edited text into a CATextLayer (dropping empty entries) and
+    /// register it in the undo pipeline like a stroke.
+    private func commitTextEntry() {
+        guard let field = editingText else { return }
+        editingText = nil
+        let raw = field.string
+        let frame = field.frame
+        let textColor = field.textColor ?? .white
+        let font = field.font ?? entryFont
+        field.removeFromSuperview()
+        window?.makeFirstResponder(self)
+
+        // Math tool in LaTeX mode: render via KaTeX (async → placeEquation).
+        if entryLatex {
+            let latex = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !latex.isEmpty else { return }
+            onCommitLatex?(self, latex, textAnchor, font.pointSize, textColor)
+            return
+        }
+
+        let string = entryExpandsMath ? MathSymbols.expand(raw) : raw
+        let color = textColor.cgColor
+
+        guard !string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+
+        let textLayer = CATextLayer()
+        textLayer.string = string
+        textLayer.font = font
+        textLayer.fontSize = font.pointSize
+        textLayer.foregroundColor = color
+        textLayer.isWrapped = true
+        textLayer.alignmentMode = .left
+        textLayer.contentsScale = window?.backingScaleFactor ?? 2
+        textLayer.frame = frame
+        layer?.addSublayer(textLayer)
+
+        let item = LiveText(layer: textLayer)
+        texts.append(item)
+        onStrokeFinished?(self, item.id)
+    }
+
+    private func cancelTextEntry() {
+        editingText?.removeFromSuperview()
+        editingText = nil
+        window?.makeFirstResponder(self)
+    }
+
+    /// Place a rendered equation image (top-left at `anchor`) and register it in
+    /// the undo pipeline like a text label.
+    func placeEquation(_ image: NSImage, at anchor: CGPoint) {
+        guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
+        let size = image.size
+        let equationLayer = CALayer()
+        equationLayer.contents = cg
+        equationLayer.contentsGravity = .resizeAspect
+        equationLayer.contentsScale = window?.backingScaleFactor ?? 2
+        // Anchor is top-left; the view is not flipped, so drop the origin.
+        equationLayer.frame = CGRect(x: anchor.x, y: anchor.y - size.height,
+                                     width: size.width, height: size.height)
+        layer?.addSublayer(equationLayer)
+
+        let item = LiveText(layer: equationLayer)
+        texts.append(item)
+        onStrokeFinished?(self, item.id)
+    }
+
+    /// Insert a symbol from the math palette into the active entry, keeping the
+    /// entry focused so typing can continue. No-op if nothing is being edited.
+    func insertAtCursor(_ string: String) {
+        guard let field = editingText else { return }
+        field.insertText(string, replacementRange: field.selectedRange())
+        resizeTextEntry()
+        window?.makeKey()
+        window?.makeFirstResponder(field)
     }
 
     // MARK: - Crosshair cursor
@@ -110,6 +327,15 @@ final class AnnotationView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
+
+        // Clicking anywhere commits an in-progress text entry first.
+        if editingText != nil { commitTextEntry() }
+        // The text/math tools place a typed label instead of starting a drag.
+        if tool.usesTextEntry {
+            beginTextEntry(at: point, expandMath: tool.isMath)
+            return
+        }
+
         let currentTool = tool
         let data = settings?.data ?? SettingsData()
 
@@ -178,6 +404,8 @@ final class AnnotationView: NSView {
             return .segment(start: start, end: current)
         case .rectangle, .ellipse:
             return .rect(normalizedRect(start, current))
+        case .text, .math:
+            return .segment(start: start, end: current) // never used; text doesn't drag
         }
     }
 
@@ -238,11 +466,17 @@ final class AnnotationView: NSView {
     /// controller's undo can skip dead entries.
     @discardableResult
     func removeStroke(id: UUID) -> Bool {
-        guard let index = strokes.firstIndex(where: { $0.id == id }) else { return false }
-        let item = strokes.remove(at: index)
-        item.fadeWork?.cancel()
-        item.layer.removeFromSuperlayer()
-        return true
+        if let index = strokes.firstIndex(where: { $0.id == id }) {
+            let item = strokes.remove(at: index)
+            item.fadeWork?.cancel()
+            item.layer.removeFromSuperlayer()
+            return true
+        }
+        if let index = texts.firstIndex(where: { $0.id == id }) {
+            texts.remove(at: index).layer.removeFromSuperlayer()
+            return true
+        }
+        return false
     }
 
     func clearStrokes() {
@@ -251,6 +485,11 @@ final class AnnotationView: NSView {
             item.layer.removeFromSuperlayer()
         }
         strokes.removeAll()
+        for item in texts {
+            item.layer.removeFromSuperlayer()
+        }
+        texts.removeAll()
+        cancelTextEntry()
         // Drop any stroke still in progress, too.
         activeLayer?.removeFromSuperlayer()
         activeLayer = nil
@@ -290,6 +529,18 @@ private final class LiveStroke {
 
     init(stroke: Stroke, layer: CAShapeLayer) {
         self.stroke = stroke
+        self.layer = layer
+    }
+}
+
+/// One committed text label or rendered equation: its id and layer (a text
+/// layer, or an image layer for KaTeX output). A reference type so it can be
+/// removed by identity from the undo pipeline, like LiveStroke.
+private final class LiveText {
+    let id = UUID()
+    let layer: CALayer
+
+    init(layer: CALayer) {
         self.layer = layer
     }
 }

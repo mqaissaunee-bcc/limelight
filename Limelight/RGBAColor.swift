@@ -65,4 +65,11 @@ extension RGBAColor {
     static let systemGreen  = RGBAColor(red: 0.204, green: 0.780, blue: 0.349)
     static let systemBlue   = RGBAColor(red: 0.0,   green: 0.478, blue: 1.0)
     static let systemTeal   = RGBAColor(red: 0.188, green: 0.690, blue: 0.780)
+    static let systemIndigo = RGBAColor(red: 0.345, green: 0.337, blue: 0.839)
+    static let white        = RGBAColor(red: 1.0,   green: 1.0,   blue: 1.0)
+
+    // Whiteboard backdrops.
+    static let boardWhite   = RGBAColor(red: 0.98,  green: 0.98,  blue: 0.98)
+    static let boardBlack   = RGBAColor(red: 0.08,  green: 0.08,  blue: 0.09)
+    static let boardGreen   = RGBAColor(red: 0.13,  green: 0.28,  blue: 0.22)
 }

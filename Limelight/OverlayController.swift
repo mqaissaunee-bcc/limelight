@@ -9,6 +9,7 @@
 
 import AppKit
 import Combine
+import UniformTypeIdentifiers
 
 @MainActor
 final class OverlayController: ObservableObject {
@@ -21,6 +22,10 @@ final class OverlayController: ObservableObject {
     @Published private(set) var isLaserOn = false
     /// Drives the "Annotation" menu label.
     @Published private(set) var isAnnotating = false
+    /// Drives the "Whiteboard" toggle: an opaque backdrop you can draw on.
+    @Published private(set) var isWhiteboardOn = false
+    /// Drives the toolbar's "remove image" button.
+    @Published private(set) var hasBoardImage = false
     /// When on, newly completed strokes fade out and remove themselves.
     @Published private(set) var isAutoFade = false
     /// Drives the "Toolbar" menu label and the toolbar panel's visibility.
@@ -31,12 +36,19 @@ final class OverlayController: ObservableObject {
     /// The single source of truth for all tunables (colors, sizes, durations).
     let settings: Settings
 
+    /// Annotation state to restore when the whiteboard turns off, so the board
+    /// doesn't permanently change the user's ink or annotation mode.
+    private var inkBeforeBoard: RGBAColor?
+    private var annotatingBeforeBoard = false
+
     private var windows: [OverlayWindow] = []
     private let tracker = CursorTracker()
     private let cursorRing = CursorRing()
     private let spotlight = Spotlight()
     private let laser = Laser()
     private var toolbarPanel: ToolbarPanel?
+    /// Lazily created on first LaTeX render (loads the KaTeX bundle).
+    private lazy var katex = KaTeXRenderer()
 
     /// Strokes in draw order (by id), so undo removes the single most recently
     /// drawn stroke across all displays. Entries for strokes that have since
@@ -47,8 +59,25 @@ final class OverlayController: ObservableObject {
     }
     private var undoStack: [UndoEntry] = []
 
+    private var cancellables: Set<AnyCancellable> = []
+
     init(settings: Settings) {
         self.settings = settings
+
+        // If a feature is disabled in Preferences while it's in use, retreat
+        // gracefully: reset a now-hidden tool, and dismiss a hidden whiteboard.
+        settings.$data
+            .sink { [weak self] data in
+                guard let self else { return }
+                if (self.activeTool == .text && !data.showTextTool) ||
+                   (self.activeTool == .math && !data.showMathTool) {
+                    self.setTool(.pen)
+                }
+                if self.isWhiteboardOn && !data.showWhiteboard {
+                    self.hideWhiteboard()
+                }
+            }
+            .store(in: &cancellables)
 
         // One tracking loop drives the cursor-following features. It reads the
         // live window list each tick (so it follows display rebuilds) and the
@@ -162,6 +191,157 @@ final class OverlayController: ObservableObject {
         updateOverlayState()
     }
 
+    /// True whenever the overlay should capture the mouse for drawing: plain
+    /// annotation over the screen, or the opaque whiteboard.
+    var isDrawingActive: Bool { isAnnotating || isWhiteboardOn }
+
+    // MARK: - Whiteboard
+
+    func toggleWhiteboard() {
+        isWhiteboardOn ? hideWhiteboard() : showWhiteboard()
+    }
+
+    func showWhiteboard() {
+        ensureWindows()
+        // The board is a drawing surface, so turn annotation on with it (saving
+        // the prior state to restore when the board is dismissed).
+        annotatingBeforeBoard = isAnnotating
+        if inkBeforeBoard == nil { inkBeforeBoard = settings.data.annotationColor }
+        isWhiteboardOn = true
+        isAnnotating = true
+        adaptInkToBackdrop()
+        updateOverlayState()
+    }
+
+    func hideWhiteboard() {
+        isWhiteboardOn = false
+        isAnnotating = annotatingBeforeBoard
+        if let saved = inkBeforeBoard {
+            settings.data.annotationColor = saved
+            inkBeforeBoard = nil
+        }
+        windows.forEach { $0.annotationView?.backdropImage = nil }
+        hasBoardImage = false
+        updateOverlayState()
+    }
+
+    /// Change the backdrop color, applying it live (and re-adapting ink) if the
+    /// board is showing.
+    func setWhiteboardColor(_ color: RGBAColor) {
+        settings.data.whiteboardColor = color
+        if isWhiteboardOn {
+            adaptInkToBackdrop()
+            windows.forEach { $0.annotationView?.backdropColor = color.nsColor }
+        }
+    }
+
+    /// Keep the pen legible against the board: switch to white ink on a dark
+    /// board (and back to a dark default on a light board) — but only when the
+    /// current ink would be low-contrast, so a deliberate choice (e.g. yellow on
+    /// black) is preserved.
+    private func adaptInkToBackdrop() {
+        let backdrop = settings.data.whiteboardColor
+        let ink = settings.data.annotationColor
+        if backdrop.isLight {
+            if ink.isLight { settings.data.annotationColor = .systemRed }
+        } else {
+            if !ink.isLight { settings.data.annotationColor = .white }
+        }
+    }
+
+    // MARK: - Board image
+
+    /// Place (or clear) an image on the board under the cursor's display. A
+    /// non-nil image turns the board on if it isn't already.
+    func setBoardImage(_ image: NSImage?) {
+        if image != nil && !isWhiteboardOn { showWhiteboard() }
+        let cursor = NSEvent.mouseLocation
+        let target = windows.first(where: { NSMouseInRect(cursor, $0.frame, false) }) ?? windows.first
+        for window in windows {
+            window.annotationView?.backdropImage = (window === target) ? image : nil
+        }
+        hasBoardImage = (image != nil)
+    }
+
+    /// Pick an image file and place it on the board. The overlay and toolbar
+    /// float above normal windows, which would bury the open panel, so hide them
+    /// for the duration of the modal and restore afterward.
+    func importBoardImageFromFile() {
+        if #available(macOS 14.0, *) {
+            NSApp.activate()
+        } else {
+            NSApp.activate(ignoringOtherApps: true)
+        }
+
+        windows.forEach { $0.orderOut(nil) }
+        toolbarPanel?.orderOut(nil)
+
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.allowedContentTypes = [.image, .pdf]
+        panel.message = "Choose an image to annotate on the whiteboard"
+        let response = panel.runModal()
+
+        // Restore the overlay and toolbar.
+        updateOverlayState()
+        if isToolbarVisible { toolbarPanel?.orderFrontRegardless() }
+
+        if response == .OK, let url = panel.url, let image = NSImage(contentsOf: url) {
+            setBoardImage(image)
+        }
+    }
+
+    // MARK: - Export
+
+    /// Copy the current board (image + annotations) to the clipboard.
+    func copyBoardToClipboard() {
+        guard let image = targetBoardView()?.snapshotImage() else { return }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.writeObjects([image])
+    }
+
+    /// Save the current board to a PNG. Hides the overlay/toolbar for the save
+    /// panel, same as the image importer.
+    func saveBoardToFile() {
+        guard let data = targetBoardView()?.snapshotPNG() else { return }
+
+        if #available(macOS 14.0, *) {
+            NSApp.activate()
+        } else {
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        windows.forEach { $0.orderOut(nil) }
+        toolbarPanel?.orderOut(nil)
+
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.png]
+        panel.nameFieldStringValue = Self.defaultExportName()
+        panel.message = "Save the annotated board as a PNG"
+        let response = panel.runModal()
+
+        updateOverlayState()
+        if isToolbarVisible { toolbarPanel?.orderFrontRegardless() }
+
+        if response == .OK, let url = panel.url {
+            try? data.write(to: url)
+        }
+    }
+
+    /// The annotation view on the display under the cursor.
+    private func targetBoardView() -> AnnotationView? {
+        let cursor = NSEvent.mouseLocation
+        let target = windows.first(where: { NSMouseInRect(cursor, $0.frame, false) }) ?? windows.first
+        return target?.annotationView
+    }
+
+    private static func defaultExportName() -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
+        return "Limelight \(formatter.string(from: Date())).png"
+    }
+
     /// Remove the single most recently drawn stroke (across all displays).
     /// Skips entries whose stroke has already faded or been cleared.
     func undo() {
@@ -192,11 +372,28 @@ final class OverlayController: ObservableObject {
         windows.forEach { $0.annotationView?.tool = tool }
     }
 
-    /// Advance to the next tool (⌃⌥T). The selection persists across strokes.
+    /// Insert a symbol from the math palette into the active text entry.
+    func insertMathSymbol(_ string: String) {
+        windows.forEach { $0.annotationView?.insertAtCursor(string) }
+    }
+
+    /// Advance to the next tool (⌃⌥T), skipping tools disabled in Preferences.
     func cycleTool() {
-        let all = DrawingTool.allCases
-        guard let index = all.firstIndex(of: activeTool) else { return }
+        let all = DrawingTool.allCases.filter(isToolEnabled)
+        guard !all.isEmpty else { return }
+        guard let index = all.firstIndex(of: activeTool) else {
+            setTool(all[0]); return
+        }
         setTool(all[(index + 1) % all.count])
+    }
+
+    /// Whether a tool is available (Text/Math can be hidden to simplify the bar).
+    func isToolEnabled(_ tool: DrawingTool) -> Bool {
+        switch tool {
+        case .text: return settings.data.showTextTool
+        case .math: return settings.data.showMathTool
+        default:    return true
+        }
     }
 
     // MARK: - Toolbar
@@ -247,7 +444,19 @@ final class OverlayController: ObservableObject {
                 self?.undoStack.append(UndoEntry(view: strokeView, id: id))
             }
             window.annotationView?.onEscape = { [weak self] in
-                self?.stopAnnotating()
+                guard let self else { return }
+                // On a whiteboard, Escape dismisses the whole board (restoring
+                // annotation/ink state); otherwise it just exits annotation.
+                if self.isWhiteboardOn { self.hideWhiteboard() } else { self.stopAnnotating() }
+            }
+            window.annotationView?.onPasteImage = { [weak self] image in
+                self?.setBoardImage(image)
+            }
+            window.annotationView?.onCommitLatex = { [weak self] view, latex, anchor, size, color in
+                self?.katex.render(latex: latex, fontSize: size, color: color) { image in
+                    guard let image else { return }
+                    view.placeEquation(image, at: anchor)
+                }
             }
         }
     }
@@ -255,20 +464,22 @@ final class OverlayController: ObservableObject {
     /// Apply the combined ring/annotation state to every window: visibility,
     /// click-through, and crosshair cursor.
     private func updateOverlayState() {
-        let shouldShow = isRingVisible || isAnnotating || isSpotlightOn || isLaserOn
+        let drawing = isDrawingActive
+        let shouldShow = isRingVisible || isSpotlightOn || isLaserOn || drawing
         for window in windows {
-            // Capture the mouse only while annotating; otherwise pass clicks
-            // through even if the ring is on.
-            window.ignoresMouseEvents = !isAnnotating
-            window.keyable = isAnnotating
-            window.annotationView?.isAnnotationActive = isAnnotating
+            // Capture the mouse while drawing (annotation or whiteboard);
+            // otherwise pass clicks through even if the ring is on.
+            window.ignoresMouseEvents = !drawing
+            window.keyable = drawing
+            window.annotationView?.isAnnotationActive = drawing
+            window.annotationView?.backdropColor = isWhiteboardOn ? settings.data.whiteboardColor.nsColor : nil
             if shouldShow {
                 window.orderFrontRegardless()
             } else {
                 window.orderOut(nil)
             }
         }
-        if isAnnotating {
+        if drawing {
             makeAnnotationWindowKey()
         }
     }
@@ -291,7 +502,7 @@ final class OverlayController: ObservableObject {
     /// Rebuild overlays when displays are added/removed or rearranged. Existing
     /// strokes live in the old windows and are dropped with them.
     @objc private func screenParametersChanged() {
-        let wasShowing = isRingVisible || isAnnotating || isSpotlightOn || isLaserOn
+        let wasShowing = isRingVisible || isSpotlightOn || isLaserOn || isDrawingActive
         windows.forEach { $0.orderOut(nil) }
         windows = NSScreen.screens.map { OverlayWindow(screen: $0) }
         undoStack.removeAll()

@@ -82,12 +82,25 @@ final class ToolbarPanel: NSPanel {
 
         // Re-fit and re-dock whenever the bar grows or shrinks: the annotation
         // section appearing, or the ring/laser color control being revealed.
-        for change in [controller.$isAnnotating, controller.$isRingVisible, controller.$isLaserOn] {
+        for change in [controller.$isAnnotating, controller.$isRingVisible,
+                       controller.$isLaserOn, controller.$isWhiteboardOn,
+                       controller.$hasBoardImage] {
             change
                 .removeDuplicates()
                 .sink { [weak self] _ in self?.scheduleRelayout() }
                 .store(in: &cancellables)
         }
+        // The size control and symbol palette appear/disappear with the tool.
+        controller.$activeTool
+            .removeDuplicates()
+            .sink { [weak self] _ in self?.scheduleRelayout() }
+            .store(in: &cancellables)
+        // Toolbar-simplification toggles (Preferences) add/remove controls.
+        settings.$data
+            .map { ($0.showWhiteboard ? 1 : 0) | ($0.showTextTool ? 2 : 0) | ($0.showMathTool ? 4 : 0) }
+            .removeDuplicates()
+            .sink { [weak self] _ in self?.scheduleRelayout() }
+            .store(in: &cancellables)
     }
 
     // Non-activating: never become key/main so focus stays with the slides.

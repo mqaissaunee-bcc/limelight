@@ -33,6 +33,8 @@ struct ToolbarView: View {
     @State private var showShapes = false
     @State private var showRingColors = false
     @State private var showLaserColors = false
+    @State private var showBackdrops = false
+    @State private var showSymbols = false
     /// Drives the hover-reveal of the close button and proximity polish.
     @State private var isHovering = false
     /// The hint text for whichever control the cursor is currently over.
@@ -60,12 +62,12 @@ struct ToolbarView: View {
 
             // Always-visible mode toggles, each tinted with its feature color.
             toggle("square.and.pencil", isOn: controller.isAnnotating,
-                   help: "Annotation", shortcut: HotKeyManager.toggleAnnotation,
+                   help: "Annotation", shortcut: settings.displayLabel(.toggleAnnotation),
                    tint: settings.data.annotationColor) {
                 controller.toggleAnnotation()
             }
             toggle("smallcircle.filled.circle", isOn: controller.isRingVisible,
-                   help: "Cursor ring", shortcut: HotKeyManager.toggleRing,
+                   help: "Cursor ring", shortcut: settings.displayLabel(.toggleRing),
                    tint: settings.data.ringColor) {
                 controller.toggleRing()
             }
@@ -75,12 +77,12 @@ struct ToolbarView: View {
                              isPresented: $showRingColors, help: "Ring color")
             }
             toggle("flashlight.on.fill", isOn: controller.isSpotlightOn,
-                   help: "Spotlight", shortcut: HotKeyManager.toggleSpotlight,
+                   help: "Spotlight", shortcut: settings.displayLabel(.toggleSpotlight),
                    tint: .systemTeal) {
                 controller.toggleSpotlight()
             }
             toggle("rays", isOn: controller.isLaserOn,
-                   help: "Laser", shortcut: HotKeyManager.toggleLaser,
+                   help: "Laser", shortcut: settings.displayLabel(.toggleLaser),
                    tint: settings.data.laserColor) {
                 controller.toggleLaser()
             }
@@ -89,25 +91,63 @@ struct ToolbarView: View {
                 colorControl(color: $settings.data.laserColor,
                              isPresented: $showLaserColors, help: "Laser color")
             }
+            // Whiteboard toggle + its board/image controls (hideable in Prefs).
+            if settings.data.showWhiteboard {
+                toggle("rectangle.fill", isOn: controller.isWhiteboardOn,
+                       help: "Whiteboard", shortcut: settings.displayLabel(.toggleWhiteboard),
+                       tint: .systemIndigo) {
+                    controller.toggleWhiteboard()
+                }
+                // Board color + image controls — revealed only while on.
+                if controller.isWhiteboardOn {
+                    backdropControl
+                    iconAction("photo", hint: "Import image (⌘V to paste)") {
+                        controller.importBoardImageFromFile()
+                    }
+                    if controller.hasBoardImage {
+                        iconAction("xmark.circle", hint: "Remove image") {
+                            controller.setBoardImage(nil)
+                        }
+                    }
+                }
+            }
 
-            // Annotation section — revealed only while annotating.
-            if controller.isAnnotating {
+            // Annotation section — revealed whenever drawing is active.
+            if controller.isDrawingActive {
                 divider
                 toolButton(.pen)
                 toolButton(.highlighter)
+                if settings.data.showTextTool { toolButton(.text) }
+                if settings.data.showMathTool { toolButton(.math) }
                 shapesButton
+                // Text size — revealed while a text/math tool is active.
+                if controller.activeTool.usesTextEntry {
+                    fontSizeControl
+                }
+                // LaTeX toggle + symbol palette — revealed for the math tool.
+                if controller.activeTool.isMath {
+                    latexToggle
+                    mathPaletteButton
+                }
                 divider
                 swatches
                 divider
                 toggle("timer", isOn: controller.isAutoFade,
-                       help: "Auto-fade ink", shortcut: HotKeyManager.toggleAutoFade) {
+                       help: "Auto-fade ink", shortcut: settings.displayLabel(.toggleAutoFade)) {
                     controller.toggleAutoFade()
                 }
-                action("arrow.uturn.backward", help: "Undo", shortcut: HotKeyManager.undo) {
+                action("arrow.uturn.backward", help: "Undo", shortcut: settings.displayLabel(.undo)) {
                     controller.undo()
                 }
-                action("trash", help: "Clear", shortcut: HotKeyManager.clear) {
+                action("trash", help: "Clear", shortcut: settings.displayLabel(.clear)) {
                     controller.clear()
+                }
+                divider
+                iconAction("doc.on.doc", hint: "Copy board to clipboard") {
+                    controller.copyBoardToClipboard()
+                }
+                iconAction("square.and.arrow.down", hint: "Save board as PNG") {
+                    controller.saveBoardToFile()
                 }
             }
         }
@@ -149,7 +189,7 @@ struct ToolbarView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .hint("Hide toolbar (\(HotKeyManager.toggleToolbar.displayLabel))", current: $hoveredHint)
+        .hint("Hide toolbar (\(settings.displayLabel(.toggleToolbar)))", current: $hoveredHint)
     }
 
     private var dragHandle: some View {
@@ -177,7 +217,7 @@ struct ToolbarView: View {
             iconLabel(tool.symbolName, isOn: isOn)
         }
         .buttonStyle(.plain)
-        .hint("\(tool.label) (\(HotKeyManager.cycleTool.displayLabel) cycles tools)", current: $hoveredHint)
+        .hint("\(tool.label) (\(settings.displayLabel(.cycleTool)) cycles tools)", current: $hoveredHint)
     }
 
     /// Folds the four shape tools behind one button + popover. Shows the active
@@ -191,7 +231,7 @@ struct ToolbarView: View {
                       isOn: activeShape != nil)
         }
         .buttonStyle(.plain)
-        .hint("Shapes (\(HotKeyManager.cycleTool.displayLabel) cycles tools)", current: $hoveredHint)
+        .hint("Shapes (\(settings.displayLabel(.cycleTool)) cycles tools)", current: $hoveredHint)
         .onChange(of: showShapes) { open in setInteracting(open) }
         .popover(isPresented: $showShapes, arrowEdge: orientation.isVertical ? .leading : .top) {
             shapesPopover
@@ -265,6 +305,119 @@ struct ToolbarView: View {
         }
     }
 
+    /// Toggles the math tool between Unicode shorthand and full LaTeX (KaTeX).
+    private var latexToggle: some View {
+        Button {
+            settings.data.mathUsesLatex.toggle()
+        } label: {
+            Text("TeX")
+                .font(.system(size: 11, weight: .bold))
+                .frame(width: 30, height: 28)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(settings.data.mathUsesLatex ? Color.accentColor : Color.clear)
+                )
+                .foregroundStyle(settings.data.mathUsesLatex ? Color.white : Color.primary)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .hint(settings.data.mathUsesLatex ? "LaTeX rendering: on" : "LaTeX rendering: off",
+              current: $hoveredHint)
+    }
+
+    /// Opens the math symbol palette; inserts into the active math entry.
+    private var mathPaletteButton: some View {
+        Button {
+            showSymbols.toggle()
+        } label: {
+            Text("∑")
+                .font(.system(size: 16, weight: .semibold))
+                .frame(width: 28, height: 28)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(showSymbols ? Color.accentColor : Color.clear)
+                )
+                .foregroundStyle(showSymbols ? Color.white : Color.primary)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .hint("Insert symbol", current: $hoveredHint)
+        .onChange(of: showSymbols) { open in setInteracting(open) }
+        .popover(isPresented: $showSymbols, arrowEdge: orientation.isVertical ? .leading : .top) {
+            MathPaletteView { controller.insertMathSymbol($0) }
+        }
+    }
+
+    /// Text-size presets (S / M / L), shown while the text tool is active.
+    private static let textSizes: [(label: String, name: String, size: Double)] = [
+        ("S", "Small", 20), ("M", "Medium", 32), ("L", "Large", 48)
+    ]
+
+    private var fontSizeControl: some View {
+        AdaptiveStack(orientation: orientation, spacing: 2) {
+            ForEach(Self.textSizes, id: \.label) { preset in
+                let isOn = settings.data.textFontSize == preset.size
+                Button {
+                    settings.data.textFontSize = preset.size
+                } label: {
+                    Text(preset.label)
+                        .font(.system(size: 12, weight: .semibold))
+                        .frame(width: 22, height: 28)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(isOn ? Color.accentColor : Color.clear)
+                        )
+                        .foregroundStyle(isOn ? Color.white : Color.primary)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .hint("\(preset.name) text", current: $hoveredHint)
+            }
+        }
+    }
+
+    /// The whiteboard backdrop picker (White / Black / Green), shown next to the
+    /// Whiteboard toggle while it's on.
+    private var backdropControl: some View {
+        Button {
+            showBackdrops.toggle()
+        } label: {
+            Circle()
+                .fill(settings.data.whiteboardColor.color)
+                .frame(width: 16, height: 16)
+                .overlay(Circle().strokeBorder(.gray.opacity(0.6), lineWidth: 1))
+                .frame(width: 22, height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .hint("Board color (click to pick)", current: $hoveredHint)
+        .onChange(of: showBackdrops) { open in setInteracting(open) }
+        .popover(isPresented: $showBackdrops, arrowEdge: orientation.isVertical ? .leading : .top) {
+            HStack(spacing: 6) {
+                ForEach(BackdropColor.allCases) { backdrop in
+                    Button {
+                        controller.setWhiteboardColor(backdrop.rgba)
+                        showBackdrops = false
+                    } label: {
+                        Circle()
+                            .fill(backdrop.color)
+                            .frame(width: 20, height: 20)
+                            .overlay(Circle().strokeBorder(.gray.opacity(0.5), lineWidth: 1))
+                            .overlay(
+                                Circle().strokeBorder(
+                                    Color.accentColor,
+                                    lineWidth: settings.data.whiteboardColor == backdrop.rgba ? 2 : 0
+                                )
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .help(backdrop.label)
+                }
+            }
+            .padding(8)
+        }
+    }
+
     private func colorPalette(selected: Binding<RGBAColor>,
                               isPresented: Binding<Bool>) -> some View {
         HStack(spacing: 6) {
@@ -320,7 +473,7 @@ struct ToolbarView: View {
     }
 
     private func toggle(_ systemImage: String, isOn: Bool, help: String,
-                        shortcut: HotKeyManager.Shortcut,
+                        shortcut: String,
                         tint: RGBAColor? = nil,
                         action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -336,11 +489,11 @@ struct ToolbarView: View {
             }
         }
         .buttonStyle(.plain)
-        .hint("\(help) (\(shortcut.displayLabel))", current: $hoveredHint)
+        .hint("\(help) (\(shortcut))", current: $hoveredHint)
     }
 
     private func action(_ systemImage: String, help: String,
-                        shortcut: HotKeyManager.Shortcut,
+                        shortcut: String,
                         action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemImage)
@@ -350,7 +503,21 @@ struct ToolbarView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .hint("\(help) (\(shortcut.displayLabel))", current: $hoveredHint)
+        .hint("\(help) (\(shortcut))", current: $hoveredHint)
+    }
+
+    /// A plain icon button with a custom tooltip and no keyboard shortcut.
+    private func iconAction(_ systemImage: String, hint: String,
+                            action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 14, weight: .medium))
+                .frame(width: 28, height: 28)
+                .foregroundStyle(Color.primary)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .hint(hint, current: $hoveredHint)
     }
 }
 

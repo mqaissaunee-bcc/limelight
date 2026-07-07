@@ -7,33 +7,17 @@
 //  a guaranteed way out. Carbon is a system framework (not a dependency) and
 //  this API needs no Accessibility permission.
 //
+//  Bindings are user-editable: `configure` installs the handlers once, `update`
+//  re-registers when the user changes a shortcut, and `suspend`/`resume` release
+//  the hotkeys while a new one is being recorded in Preferences (so the combo
+//  reaches the recorder instead of firing its command).
+//
 
 import AppKit
 import Carbon
 
 @MainActor
 final class HotKeyManager: NSObject {
-
-    struct Shortcut {
-        let keyCode: UInt32
-        let carbonModifiers: UInt32
-        /// Human-readable form (e.g. "⌃⌥A") appended to menu labels.
-        let displayLabel: String
-    }
-
-    // MARK: - Default shortcuts (tweak these freely)
-
-    private static let controlOption = UInt32(controlKey | optionKey)
-
-    static let toggleAnnotation = Shortcut(keyCode: UInt32(kVK_ANSI_A), carbonModifiers: controlOption, displayLabel: "⌃⌥A")
-    static let toggleRing       = Shortcut(keyCode: UInt32(kVK_ANSI_R), carbonModifiers: controlOption, displayLabel: "⌃⌥R")
-    static let toggleSpotlight  = Shortcut(keyCode: UInt32(kVK_ANSI_S), carbonModifiers: controlOption, displayLabel: "⌃⌥S")
-    static let toggleLaser      = Shortcut(keyCode: UInt32(kVK_ANSI_L), carbonModifiers: controlOption, displayLabel: "⌃⌥L")
-    static let toggleAutoFade   = Shortcut(keyCode: UInt32(kVK_ANSI_F), carbonModifiers: controlOption, displayLabel: "⌃⌥F")
-    static let cycleTool        = Shortcut(keyCode: UInt32(kVK_ANSI_T), carbonModifiers: controlOption, displayLabel: "⌃⌥T")
-    static let undo             = Shortcut(keyCode: UInt32(kVK_ANSI_Z), carbonModifiers: controlOption, displayLabel: "⌃⌥Z")
-    static let clear            = Shortcut(keyCode: UInt32(kVK_ANSI_C), carbonModifiers: controlOption, displayLabel: "⌃⌥C")
-    static let toggleToolbar    = Shortcut(keyCode: UInt32(kVK_ANSI_H), carbonModifiers: controlOption, displayLabel: "⌃⌥H")
 
     /// Four-char signature identifying this app's hotkeys ('LMLT').
     private static let signature = OSType(0x4C4D4C54)
@@ -42,45 +26,88 @@ final class HotKeyManager: NSObject {
 
     private var eventHandler: EventHandlerRef?
     private var hotKeyRefs: [EventHotKeyRef?] = []
-    private var actions: [UInt32: @MainActor () -> Void] = [:]
+    private var actionByID: [UInt32: @MainActor () -> Void] = [:]
     private var nextID: UInt32 = 1
 
-    // MARK: - Registration
+    private var handlers: [HotKeyAction: @MainActor () -> Void] = [:]
+    private var bindings: [HotKeyAction: HotKeyBinding] = [:]
+    private var suspended = false
 
-    func register(toggleAnnotation: @escaping @MainActor () -> Void,
-                  toggleRing: @escaping @MainActor () -> Void,
-                  toggleSpotlight: @escaping @MainActor () -> Void,
-                  toggleLaser: @escaping @MainActor () -> Void,
-                  toggleAutoFade: @escaping @MainActor () -> Void,
-                  cycleTool: @escaping @MainActor () -> Void,
-                  undo: @escaping @MainActor () -> Void,
-                  clear: @escaping @MainActor () -> Void,
-                  toggleToolbar: @escaping @MainActor () -> Void) {
+    // MARK: - Public API
+
+    /// Install the shared event handler and register the initial bindings.
+    func configure(handlers: [HotKeyAction: @MainActor () -> Void],
+                   bindings: [HotKeyAction: HotKeyBinding]) {
+        self.handlers = handlers
+        self.bindings = bindings
         installHandler()
-        add(Self.toggleAnnotation, action: toggleAnnotation)
-        add(Self.toggleRing, action: toggleRing)
-        add(Self.toggleSpotlight, action: toggleSpotlight)
-        add(Self.toggleLaser, action: toggleLaser)
-        add(Self.toggleAutoFade, action: toggleAutoFade)
-        add(Self.cycleTool, action: cycleTool)
-        add(Self.undo, action: undo)
-        add(Self.clear, action: clear)
-        add(Self.toggleToolbar, action: toggleToolbar)
+        registerAll()
+    }
+
+    /// Apply a new set of bindings (e.g. after the user edits one).
+    func update(bindings: [HotKeyAction: HotKeyBinding]) {
+        self.bindings = bindings
+        if !suspended { registerAll() }
+    }
+
+    /// Release all hotkeys so the next key combo reaches the app (used while
+    /// recording a shortcut). No-op if already suspended.
+    func suspend() {
+        guard !suspended else { return }
+        suspended = true
+        unregisterAll()
+    }
+
+    func resume() {
+        guard suspended else { return }
+        suspended = false
+        registerAll()
     }
 
     func unregister() {
-        for ref in hotKeyRefs where ref != nil {
-            UnregisterEventHotKey(ref)
-        }
-        hotKeyRefs.removeAll()
-        actions.removeAll()
+        unregisterAll()
         if let eventHandler {
             RemoveEventHandler(eventHandler)
             self.eventHandler = nil
         }
     }
 
-    // MARK: - Internals
+    // MARK: - Registration
+
+    private func registerAll() {
+        unregisterAll()
+        for action in HotKeyAction.allCases {
+            guard let binding = bindings[action], let handler = handlers[action] else { continue }
+            add(keyCode: binding.keyCode, modifiers: binding.modifiers, action: handler)
+        }
+    }
+
+    private func unregisterAll() {
+        for ref in hotKeyRefs where ref != nil {
+            UnregisterEventHotKey(ref)
+        }
+        hotKeyRefs.removeAll()
+        actionByID.removeAll()
+        nextID = 1
+    }
+
+    private func add(keyCode: UInt32, modifiers: UInt32, action: @escaping @MainActor () -> Void) {
+        let id = nextID
+        nextID += 1
+        actionByID[id] = action
+
+        var ref: EventHotKeyRef?
+        let hotKeyID = EventHotKeyID(signature: Self.signature, id: id)
+        let status = RegisterEventHotKey(keyCode, modifiers, hotKeyID,
+                                         GetApplicationEventTarget(), 0, &ref)
+        if status == noErr {
+            hotKeyRefs.append(ref)
+        } else {
+            NSLog("Limelight: failed to register hotkey (status \(status))")
+        }
+    }
+
+    // MARK: - Carbon handler
 
     private func installHandler() {
         guard eventHandler == nil else { return }
@@ -108,27 +135,7 @@ final class HotKeyManager: NSObject {
         }, 1, &spec, userData, &eventHandler)
     }
 
-    private func add(_ shortcut: Shortcut, action: @escaping @MainActor () -> Void) {
-        let id = nextID
-        nextID += 1
-        actions[id] = action
-
-        var ref: EventHotKeyRef?
-        let hotKeyID = EventHotKeyID(signature: Self.signature, id: id)
-        let status = RegisterEventHotKey(shortcut.keyCode,
-                                         shortcut.carbonModifiers,
-                                         hotKeyID,
-                                         GetApplicationEventTarget(),
-                                         0,
-                                         &ref)
-        if status == noErr {
-            hotKeyRefs.append(ref)
-        } else {
-            NSLog("Limelight: failed to register hotkey \(shortcut.displayLabel) (status \(status))")
-        }
-    }
-
     @objc private func fire(_ id: NSNumber) {
-        actions[id.uint32Value]?()
+        actionByID[id.uint32Value]?()
     }
 }

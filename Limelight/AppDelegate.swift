@@ -7,6 +7,7 @@
 //
 
 import AppKit
+import Combine
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
 
@@ -18,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let preferences: PreferencesController
 
     private let hotKeyManager = HotKeyManager()
+    private var cancellables: Set<AnyCancellable> = []
 
     override init() {
         let settings = Settings()
@@ -30,17 +32,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Global hotkeys are the primary control surface: they fire even while
         // the overlay is capturing the mouse, so there's always a way out.
-        hotKeyManager.register(
-            toggleAnnotation: { [overlayController] in overlayController.toggleAnnotation() },
-            toggleRing:       { [overlayController] in overlayController.toggleRing() },
-            toggleSpotlight:  { [overlayController] in overlayController.toggleSpotlight() },
-            toggleLaser:      { [overlayController] in overlayController.toggleLaser() },
-            toggleAutoFade:   { [overlayController] in overlayController.toggleAutoFade() },
-            cycleTool:        { [overlayController] in overlayController.cycleTool() },
-            undo:             { [overlayController] in overlayController.undo() },
-            clear:            { [overlayController] in overlayController.clear() },
-            toggleToolbar:    { [overlayController] in overlayController.toggleToolbar() }
-        )
+        let handlers: [HotKeyAction: @MainActor () -> Void] = [
+            .toggleAnnotation: { [overlayController] in overlayController.toggleAnnotation() },
+            .toggleRing:       { [overlayController] in overlayController.toggleRing() },
+            .toggleSpotlight:  { [overlayController] in overlayController.toggleSpotlight() },
+            .toggleLaser:      { [overlayController] in overlayController.toggleLaser() },
+            .toggleWhiteboard: { [overlayController] in overlayController.toggleWhiteboard() },
+            .toggleAutoFade:   { [overlayController] in overlayController.toggleAutoFade() },
+            .cycleTool:        { [overlayController] in overlayController.cycleTool() },
+            .undo:             { [overlayController] in overlayController.undo() },
+            .clear:            { [overlayController] in overlayController.clear() },
+            .toggleToolbar:    { [overlayController] in overlayController.toggleToolbar() }
+        ]
+        hotKeyManager.configure(handlers: handlers,
+                                bindings: HotKeyAction.resolve(settings.data.shortcuts))
+
+        // Re-register whenever the user edits a shortcut in Preferences.
+        settings.$data
+            .map(\.shortcuts)
+            .removeDuplicates()
+            .sink { [hotKeyManager] stored in
+                hotKeyManager.update(bindings: HotKeyAction.resolve(stored))
+            }
+            .store(in: &cancellables)
+
+        // Let Preferences release the hotkeys while recording a new one.
+        preferences.onHotKeyRecording = { [hotKeyManager] recording in
+            recording ? hotKeyManager.suspend() : hotKeyManager.resume()
+        }
 
         // Reopen the toolbar where/how it was last left, if it was showing.
         overlayController.restoreToolbar()

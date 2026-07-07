@@ -8,6 +8,7 @@ struct LimelightApp: App {
     var body: some Scene {
         MenuBarExtra("Limelight", systemImage: "cursorarrow.rays") {
             MenuContent(overlay: appDelegate.overlayController,
+                        settings: appDelegate.settings,
                         openPreferences: { appDelegate.preferences.show() })
         }
         .menuBarExtraStyle(.menu)
@@ -16,28 +17,32 @@ struct LimelightApp: App {
 
 private struct MenuContent: View {
     @ObservedObject var overlay: OverlayController
+    @ObservedObject var settings: Settings
     var openPreferences: () -> Void
 
     var body: some View {
-        Button("\(overlay.isRingVisible ? "Cursor Ring: On" : "Cursor Ring: Off")  \(HotKeyManager.toggleRing.displayLabel)") {
+        Button("\(overlay.isRingVisible ? "Cursor Ring: On" : "Cursor Ring: Off")  \(settings.displayLabel(.toggleRing))") {
             overlay.toggleRing()
         }
-        Button("\(overlay.isSpotlightOn ? "Spotlight: On" : "Spotlight: Off")  \(HotKeyManager.toggleSpotlight.displayLabel)") {
+        Button("\(overlay.isSpotlightOn ? "Spotlight: On" : "Spotlight: Off")  \(settings.displayLabel(.toggleSpotlight))") {
             overlay.toggleSpotlight()
         }
-        Button("\(overlay.isLaserOn ? "Laser: On" : "Laser: Off")  \(HotKeyManager.toggleLaser.displayLabel)") {
+        Button("\(overlay.isLaserOn ? "Laser: On" : "Laser: Off")  \(settings.displayLabel(.toggleLaser))") {
             overlay.toggleLaser()
         }
-        Button("\(overlay.isAnnotating ? "Annotation: On" : "Annotation: Off")  \(HotKeyManager.toggleAnnotation.displayLabel)") {
+        Button("\(overlay.isAnnotating ? "Annotation: On" : "Annotation: Off")  \(settings.displayLabel(.toggleAnnotation))") {
             overlay.toggleAnnotation()
         }
-        Button("\(overlay.isAutoFade ? "Auto-Fade Ink: On" : "Auto-Fade Ink: Off")  \(HotKeyManager.toggleAutoFade.displayLabel)") {
+        Button("\(overlay.isWhiteboardOn ? "Whiteboard: On" : "Whiteboard: Off")  \(settings.displayLabel(.toggleWhiteboard))") {
+            overlay.toggleWhiteboard()
+        }
+        Button("\(overlay.isAutoFade ? "Auto-Fade Ink: On" : "Auto-Fade Ink: Off")  \(settings.displayLabel(.toggleAutoFade))") {
             overlay.toggleAutoFade()
         }
-        Button("Undo  \(HotKeyManager.undo.displayLabel)") { overlay.undo() }
-        Button("Clear  \(HotKeyManager.clear.displayLabel)") { overlay.clear() }
+        Button("Undo  \(settings.displayLabel(.undo))") { overlay.undo() }
+        Button("Clear  \(settings.displayLabel(.clear))") { overlay.clear() }
         Divider()
-        Button("\(overlay.isToolbarVisible ? "Hide Toolbar" : "Show Toolbar")  \(HotKeyManager.toggleToolbar.displayLabel)") {
+        Button("\(overlay.isToolbarVisible ? "Hide Toolbar" : "Show Toolbar")  \(settings.displayLabel(.toggleToolbar))") {
             overlay.toggleToolbar()
         }
         Divider()

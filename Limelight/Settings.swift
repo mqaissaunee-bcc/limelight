@@ -48,6 +48,76 @@ struct SettingsData: Codable, Equatable {
     /// Saved bottom-left origin in screen coordinates (nil → default placement).
     var toolbarOriginX: Double? = nil
     var toolbarOriginY: Double? = nil
+
+    // Whiteboard
+    var whiteboardColor: RGBAColor = .boardWhite
+
+    // Text tool (point size; S/M/L presets in the toolbar)
+    var textFontSize: Double = 32
+
+    // Math tool: render full LaTeX (KaTeX) instead of Unicode shorthand.
+    var mathUsesLatex: Bool = false
+
+    // Toolbar simplification: hide optional features to declutter the bar.
+    var showWhiteboard: Bool = true
+    var showTextTool: Bool = true
+    var showMathTool: Bool = true
+
+    // Global hotkeys (HotKeyAction.rawValue → binding).
+    var shortcuts: [String: HotKeyBinding] = HotKeyAction.defaultBindings
+}
+
+// Tolerant decoding: every field falls back to its default when absent, so
+// adding a new setting never wipes a user's saved blob. (The synthesized
+// memberwise initializer is preserved by keeping this in an extension.)
+extension SettingsData {
+    enum CodingKeys: String, CodingKey {
+        case ringRadius, ringStrokeWidth, ringColor, ringOpacity
+        case spotlightRadius, spotlightDimOpacity
+        case laserDotSize, laserColor, laserTrailDuration
+        case annotationColor, annotationWidth, highlighterOpacity
+        case fadeHoldDelay, fadeDuration
+        case toolbarVisible, toolbarOrientation, toolbarDockedEdge
+        case toolbarOriginX, toolbarOriginY
+        case whiteboardColor
+        case textFontSize
+        case mathUsesLatex
+        case showWhiteboard, showTextTool, showMathTool
+        case shortcuts
+    }
+
+    init(from decoder: Decoder) throws {
+        self.init()
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        ringRadius = try c.decodeIfPresent(Double.self, forKey: .ringRadius) ?? ringRadius
+        ringStrokeWidth = try c.decodeIfPresent(Double.self, forKey: .ringStrokeWidth) ?? ringStrokeWidth
+        ringColor = try c.decodeIfPresent(RGBAColor.self, forKey: .ringColor) ?? ringColor
+        ringOpacity = try c.decodeIfPresent(Double.self, forKey: .ringOpacity) ?? ringOpacity
+        spotlightRadius = try c.decodeIfPresent(Double.self, forKey: .spotlightRadius) ?? spotlightRadius
+        spotlightDimOpacity = try c.decodeIfPresent(Double.self, forKey: .spotlightDimOpacity) ?? spotlightDimOpacity
+        laserDotSize = try c.decodeIfPresent(Double.self, forKey: .laserDotSize) ?? laserDotSize
+        laserColor = try c.decodeIfPresent(RGBAColor.self, forKey: .laserColor) ?? laserColor
+        laserTrailDuration = try c.decodeIfPresent(Double.self, forKey: .laserTrailDuration) ?? laserTrailDuration
+        annotationColor = try c.decodeIfPresent(RGBAColor.self, forKey: .annotationColor) ?? annotationColor
+        annotationWidth = try c.decodeIfPresent(Double.self, forKey: .annotationWidth) ?? annotationWidth
+        highlighterOpacity = try c.decodeIfPresent(Double.self, forKey: .highlighterOpacity) ?? highlighterOpacity
+        fadeHoldDelay = try c.decodeIfPresent(Double.self, forKey: .fadeHoldDelay) ?? fadeHoldDelay
+        fadeDuration = try c.decodeIfPresent(Double.self, forKey: .fadeDuration) ?? fadeDuration
+        toolbarVisible = try c.decodeIfPresent(Bool.self, forKey: .toolbarVisible) ?? toolbarVisible
+        toolbarOrientation = try c.decodeIfPresent(ToolbarOrientation.self, forKey: .toolbarOrientation) ?? toolbarOrientation
+        toolbarDockedEdge = try c.decodeIfPresent(ToolbarEdge.self, forKey: .toolbarDockedEdge) ?? toolbarDockedEdge
+        toolbarOriginX = try c.decodeIfPresent(Double.self, forKey: .toolbarOriginX) ?? toolbarOriginX
+        toolbarOriginY = try c.decodeIfPresent(Double.self, forKey: .toolbarOriginY) ?? toolbarOriginY
+        whiteboardColor = try c.decodeIfPresent(RGBAColor.self, forKey: .whiteboardColor) ?? whiteboardColor
+        textFontSize = try c.decodeIfPresent(Double.self, forKey: .textFontSize) ?? textFontSize
+        mathUsesLatex = try c.decodeIfPresent(Bool.self, forKey: .mathUsesLatex) ?? mathUsesLatex
+        showWhiteboard = try c.decodeIfPresent(Bool.self, forKey: .showWhiteboard) ?? showWhiteboard
+        showTextTool = try c.decodeIfPresent(Bool.self, forKey: .showTextTool) ?? showTextTool
+        showMathTool = try c.decodeIfPresent(Bool.self, forKey: .showMathTool) ?? showMathTool
+        var stored = try c.decodeIfPresent([String: HotKeyBinding].self, forKey: .shortcuts) ?? shortcuts
+        for (key, value) in HotKeyAction.defaultBindings where stored[key] == nil { stored[key] = value }
+        shortcuts = stored
+    }
 }
 
 @MainActor
@@ -76,5 +146,11 @@ final class Settings: ObservableObject {
     private func persist() {
         guard let raw = try? JSONEncoder().encode(data) else { return }
         UserDefaults.standard.set(raw, forKey: Self.key)
+    }
+
+    /// The current display label (e.g. "⌃⌥A") for an action, for menu items and
+    /// toolbar tooltips. Reflects the user's custom binding live.
+    func displayLabel(_ action: HotKeyAction) -> String {
+        (data.shortcuts[action.rawValue] ?? action.defaultBinding).displayLabel
     }
 }
