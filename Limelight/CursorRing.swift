@@ -7,6 +7,10 @@
 //  each tick (reading the live Settings so changes apply immediately), and hide()
 //  when the ring is turned off.
 //
+//  Per frame it only moves the layer; the path, glow, color, and opacity are
+//  rebuilt only when a setting actually changes. Rebuilding the CGPath and
+//  re-rasterizing the shadow every frame is what made the ring trail the cursor.
+//
 
 import AppKit
 import QuartzCore
@@ -19,9 +23,15 @@ final class CursorRing {
 
     private let ringLayer: CAShapeLayer = CursorRing.makeRingLayer()
 
+    // Last-applied style, so we skip expensive work when only the position moved.
+    private var appliedRadius: Double = .nan
+    private var appliedStrokeWidth: Double = .nan
+    private var appliedColor: RGBAColor?
+    private var appliedOpacity: Double = .nan
+
     /// Position and style the ring on the window under the cursor, hopping it
-    /// between screens as needed. Everything is read live from settings, with
-    /// implicit animations disabled for tight tracking.
+    /// between screens as needed. Implicit animations are disabled for tight
+    /// tracking; style is applied only on change.
     func render(in window: OverlayWindow, at point: CGPoint, settings: SettingsData) {
         guard let hostLayer = window.contentView?.layer else { return }
 
@@ -31,18 +41,39 @@ final class CursorRing {
             hostLayer.addSublayer(ringLayer)
         }
 
-        let radius = CGFloat(settings.ringRadius)
-        let diameter = radius * 2
-
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        ringLayer.bounds = CGRect(x: 0, y: 0, width: diameter, height: diameter)
-        ringLayer.path = CGPath(ellipseIn: ringLayer.bounds, transform: nil)
-        ringLayer.lineWidth = CGFloat(settings.ringStrokeWidth)
-        ringLayer.strokeColor = settings.ringColor.cgColor
-        ringLayer.shadowColor = settings.ringColor.cgColor
-        ringLayer.opacity = Float(settings.ringOpacity)
+
+        // Geometry: rebuild the path + shadow only when the size changed.
+        if settings.ringRadius != appliedRadius || settings.ringStrokeWidth != appliedStrokeWidth {
+            let diameter = CGFloat(settings.ringRadius) * 2
+            let bounds = CGRect(x: 0, y: 0, width: diameter, height: diameter)
+            let path = CGPath(ellipseIn: bounds, transform: nil)
+            ringLayer.bounds = bounds
+            ringLayer.path = path
+            ringLayer.lineWidth = CGFloat(settings.ringStrokeWidth)
+            // Explicit shadow path so the glow isn't re-derived from the layer
+            // contents every frame.
+            ringLayer.shadowPath = path
+            appliedRadius = settings.ringRadius
+            appliedStrokeWidth = settings.ringStrokeWidth
+        }
+
+        if settings.ringColor != appliedColor {
+            let cg = settings.ringColor.cgColor
+            ringLayer.strokeColor = cg
+            ringLayer.shadowColor = cg
+            appliedColor = settings.ringColor
+        }
+
+        if settings.ringOpacity != appliedOpacity {
+            ringLayer.opacity = Float(settings.ringOpacity)
+            appliedOpacity = settings.ringOpacity
+        }
+
+        // The only thing that changes most frames.
         ringLayer.position = point
+
         CATransaction.commit()
     }
 
