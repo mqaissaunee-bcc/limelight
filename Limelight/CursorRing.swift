@@ -52,9 +52,9 @@ final class CursorRing {
             ringLayer.bounds = bounds
             ringLayer.path = path
             ringLayer.lineWidth = CGFloat(settings.ringStrokeWidth)
-            // Explicit shadow path so the glow isn't re-derived from the layer
-            // contents every frame.
-            ringLayer.shadowPath = path
+            // No explicit shadowPath: let the glow follow the stroked ring shape
+            // (a filled shadow path would fill the center). It's only re-derived
+            // here, on a style change — not every frame — so it's still cheap.
             appliedRadius = settings.ringRadius
             appliedStrokeWidth = settings.ringStrokeWidth
         }
