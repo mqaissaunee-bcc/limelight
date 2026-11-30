@@ -17,3 +17,7 @@ DerivedData/
 # Swift Package Manager
 .swiftpm/
 .build/
+
+# Windows version build output
+windows/**/bin/
+windows/**/obj/

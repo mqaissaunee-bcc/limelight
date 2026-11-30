@@ -1,0 +1,47 @@
+name: Build Limelight for Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["windows/**", ".github/workflows/windows.yml"]
+    tags: ["win-v*"]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Build one portable Limelight.exe
+        run: >
+          dotnet publish windows/Limelight/Limelight.csproj -c Release -r win-x64
+          --self-contained true -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
+          -p:DebugType=none -o out
+      - name: Self-test on this Windows machine
+        timeout-minutes: 4
+        run: |
+          ./out/Limelight.exe --selftest "$PWD/selftest" || true
+          cat selftest/selftest.txt || true
+          cat selftest/limelight_crash.txt 2>/dev/null || true
+          grep -q "SELFTEST OK" selftest/selftest.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: selftest-windows
+          path: selftest/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Limelight-Windows
+          path: out/Limelight.exe
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: out/Limelight.exe
