@@ -39,8 +39,11 @@ namespace Limelight
             var b = WF.Screen.PrimaryScreen!.Bounds;
             var bmp = new SD.Bitmap(b.Width, b.Height);
             using var g = SD.Graphics.FromImage(bmp);
-            // CaptureBlt includes see-through (layered) windows such as our overlay.
-            g.CopyFromScreen(b.X, b.Y, 0, 0, b.Size, SD.CopyPixelOperation.SourceCopy | SD.CopyPixelOperation.CaptureBlt);
+            // CAPTUREBLT includes see-through (layered) windows such as our overlay.
+            IntPtr screenDc = Native.GetDC(IntPtr.Zero);
+            IntPtr target = g.GetHdc();
+            try { Native.BitBlt(target, 0, 0, b.Width, b.Height, screenDc, b.X, b.Y, Native.SRCCOPY | Native.CAPTUREBLT); }
+            finally { g.ReleaseHdc(target); Native.ReleaseDC(IntPtr.Zero, screenDc); }
             return bmp;
         }
 

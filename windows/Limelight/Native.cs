@@ -67,6 +67,11 @@ namespace Limelight
         [DllImport("user32.dll", SetLastError = true)]
         public static extern uint SendInput(uint count, INPUT[] inputs, int size);
 
+        public const uint SRCCOPY = 0x00CC0020, CAPTUREBLT = 0x40000000;
+        [DllImport("user32.dll")] public static extern IntPtr GetDC(IntPtr hWnd);
+        [DllImport("user32.dll")] public static extern int ReleaseDC(IntPtr hWnd, IntPtr dc);
+        [DllImport("gdi32.dll")] public static extern bool BitBlt(IntPtr dest, int x, int y, int w, int h, IntPtr src, int sx, int sy, uint rop);
+
         public static void MouseButton(bool down)
         {
             var i = new INPUT { type = INPUT_MOUSE };
