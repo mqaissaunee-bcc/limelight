@@ -12,6 +12,7 @@ namespace Limelight
         private readonly Controller _c;
         private readonly WF.NotifyIcon _icon;
         private readonly Action _quit;
+        private PreferencesWindow? _settings;
 
         public Tray(Controller controller, Action quit)
         {
@@ -100,8 +101,20 @@ namespace Limelight
             menu.Items.Add(Item("Undo", _c.Undo, false, HotKeyAction.Undo));
             menu.Items.Add(Item("Clear", _c.Clear, false, HotKeyAction.Clear));
             menu.Items.Add(new WF.ToolStripSeparator());
+            menu.Items.Add(Item("Settings…", ShowSettings));
             menu.Items.Add(Item("Keep settings beside the app (USB drive)", TogglePortable, _c.Store.IsPortable));
             menu.Items.Add(Item("Quit Limelight", _quit));
+        }
+
+        private void ShowSettings()
+        {
+            if (_settings == null)
+            {
+                _settings = new PreferencesWindow(_c);
+                _settings.Closed += (_, _) => _settings = null;
+                _settings.Show();
+            }
+            _settings.Activate();
         }
 
         private void TogglePortable()
@@ -130,6 +143,7 @@ namespace Limelight
 
         public void Dispose()
         {
+            _settings?.Close();
             _icon.Visible = false;
             _icon.Dispose();
         }

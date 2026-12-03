@@ -243,6 +243,46 @@ namespace Limelight
             await Task.Delay(300);
             Note("hidden at the end", !_c.Window.IsVisible);
 
+            // ---- the Settings window ----
+            var prefs = new PreferencesWindow(_c);
+            prefs.Show();
+            await Task.Delay(700);
+            // Out of the way of the ring we are about to look at.
+            prefs.Left = Math.Max(0, System.Windows.SystemParameters.PrimaryScreenWidth - prefs.ActualWidth - 10);
+            prefs.Top = Math.Max(0, System.Windows.SystemParameters.PrimaryScreenHeight - prefs.ActualHeight - 60);
+            Note("settings window opens", prefs.IsVisible && prefs.ActualHeight > 200,
+                 $"{prefs.ActualWidth:F0}x{prefs.ActualHeight:F0}");
+            prefs.SetSlider("RingRadius", 60);
+            prefs.SetSlider("RingStrokeWidth", 8);
+            prefs.SetColor("RingColor", Palette.Blue);
+            prefs.SetColor("LaserColor", Palette.Green);
+            prefs.SetColor("AnnotationColor", Palette.Orange);
+            Note("settings window changes the settings",
+                 s.RingRadius == 60 && s.RingStrokeWidth == 8 && s.RingColor == Palette.ToHex(Palette.Blue)
+                 && s.LaserColor == Palette.ToHex(Palette.Green) && s.AnnotationColor == Palette.ToHex(Palette.Orange),
+                 $"{s.RingRadius} {s.RingStrokeWidth} {s.RingColor} {s.LaserColor} {s.AnnotationColor}");
+            _c.ToggleRing();
+            MoveTo(150, 150);
+            await Task.Delay(700);
+            using (var ringNow = Shot("7_settings"))
+            {
+                var (qx, qy) = Px(150 + 60, 150);
+                var onRing = ringNow.GetPixel(qx, qy);
+                Note("ring is drawn in the new color and size", onRing.B > 170 && onRing.R < 120, Rgb(onRing));
+            }
+            _c.ToggleRing();
+            await Task.Delay(700);       // longer than the save delay
+            var afterEdit = SettingsStore.Load(_c.Store.FilePath).Data;
+            Note("settings window changes are saved", afterEdit.RingRadius == 60
+                 && afterEdit.RingColor == Palette.ToHex(Palette.Blue), $"{afterEdit.RingRadius} {afterEdit.RingColor}");
+            _c.ResetSettings();
+            prefs.Refresh();
+            Note("reset puts the defaults back", s.RingRadius == 30 && s.RingColor == Palette.ToHex(Palette.Yellow)
+                 && s.AnnotationColor == Palette.ToHex(Palette.Red), $"{s.RingRadius} {s.RingColor} {s.AnnotationColor}");
+            prefs.Close();
+            await Task.Delay(300);
+            Note("hidden after the settings window closes", !_c.Window.IsVisible);
+
             // ---- settings ----
             _c.SetInkColor(Palette.Blue);
             var reloaded = SettingsStore.Load(_c.Store.FilePath);

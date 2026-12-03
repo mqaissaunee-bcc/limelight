@@ -37,6 +37,8 @@ struct PreferencesView: View {
 
             Divider()
             HStack {
+                Text("Limelight \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
+                    .foregroundStyle(.secondary)
                 Spacer()
                 Button("Reset to Defaults") { settings.resetToDefaults() }
             }

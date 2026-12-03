@@ -115,6 +115,14 @@ namespace Limelight
                 Tool = nameof(DrawingTool.Pen);
         }
 
+        /// <summary>Put every setting back to what a fresh install has.</summary>
+        public void ResetToDefaults()
+        {
+            var fresh = new SettingsData();
+            foreach (var p in typeof(SettingsData).GetProperties())
+                if (p.CanRead && p.CanWrite) p.SetValue(this, p.GetValue(fresh));
+        }
+
         private static double Keep(double value, double low, double high, double fallback) =>
             double.IsFinite(value) ? Math.Clamp(value, low, high) : fallback;
     }

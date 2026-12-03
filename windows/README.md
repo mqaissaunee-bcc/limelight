@@ -3,9 +3,9 @@
 A Windows version of Limelight, written in C# (WPF). It is a separate code base from
 the Mac app in `Limelight/`, built to behave the same way.
 
-**Status:** first version. Pointer tools, drawing tools and shortcuts work in the
-automated test on a Windows machine. Not yet in this version: the toolbar, the text
-tool, the math tool, a preferences window, board images, and more than one screen.
+**Status:** pointer tools, drawing tools, shortcuts and the Settings window work in
+the automated test on a Windows machine. Not yet in this version: the toolbar, the
+text tool, the math tool, board images, and more than one screen.
 
 ## Use it
 
@@ -26,6 +26,21 @@ the clock and click it for the menu.
 | Esc | Leave the whiteboard or annotation |
 
 These are the Mac shortcuts with Ctrl+Alt in place of Control+Option.
+
+## Settings
+
+Choose **Settings…** in the tray menu. There is a tab for each tool:
+
+- **Ring:** radius, line width, opacity and color.
+- **Spotlight:** radius and how dark the rest of the screen goes.
+- **Laser:** dot size, trail length and color.
+- **Ink:** ink color, pen width and highlighter opacity.
+- **Fade:** how long auto-fade ink stays, and how long it takes to fade.
+
+Each color has six quick choices and **More…** for any color. The Ring, Spotlight and
+Laser tabs have a tick box to switch that tool on, so you can watch it change as you
+move a slider. Changes apply at once and are saved. **Reset to Defaults** puts
+everything back. The version number is at the bottom left.
 
 ## Classroom PCs that reset (Deep Freeze)
 
