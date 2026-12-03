@@ -77,7 +77,7 @@ jobs:
         working-directory: release
         run: |
           # Wherever the app sits inside the downloaded artifact, bring it to the top.
-          find . -mindepth 2 -type f -name Limelight.exe -exec mv {} . \\;
+          find . -mindepth 2 -type f -name Limelight.exe -exec mv {} . \;
           ls -lR
           test -f Limelight.exe
           sha256sum Limelight.exe | tee SHA256SUMS.txt
