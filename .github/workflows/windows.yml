@@ -2,7 +2,7 @@ name: Build Limelight for Windows
 on:
   workflow_dispatch:
   push:
-    branches: [main, security-hardening]
+    branches: [main]
     paths: ["windows/**", ".github/workflows/windows.yml"]
     tags: ["win-v*"]
 
