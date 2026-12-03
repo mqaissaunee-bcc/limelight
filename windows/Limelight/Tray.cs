@@ -20,7 +20,7 @@ namespace Limelight
             _icon = new WF.NotifyIcon
             {
                 Icon = MakeIcon(),
-                Text = "Limelight",
+                Text = "Limelight " + Program.Version,
                 Visible = true,
                 ContextMenuStrip = new WF.ContextMenuStrip(),
             };
@@ -61,6 +61,8 @@ namespace Limelight
         {
             var menu = _icon.ContextMenuStrip!;
             menu.Items.Clear();
+            menu.Items.Add(new WF.ToolStripMenuItem("Limelight " + Program.Version) { Enabled = false });
+            menu.Items.Add(new WF.ToolStripSeparator());
             menu.Items.Add(Item("Annotation", _c.ToggleAnnotation, _c.Annotating, HotKeyAction.ToggleAnnotation));
             menu.Items.Add(Item("Cursor Ring", _c.ToggleRing, _c.RingOn, HotKeyAction.ToggleRing));
             menu.Items.Add(Item("Spotlight", _c.ToggleSpotlight, _c.SpotlightOn, HotKeyAction.ToggleSpotlight));

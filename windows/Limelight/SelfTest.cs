@@ -111,7 +111,8 @@ namespace Limelight
             var s = _c.Settings;
             await Task.Delay(700);
             var screen = WF.Screen.PrimaryScreen!.Bounds;
-            _log.Add($"NOTE screen {screen.Width}x{screen.Height}, .NET {Environment.Version}, settings at {_c.Store.FilePath}");
+            _log.Add($"NOTE Limelight {Program.Version}, screen {screen.Width}x{screen.Height}, .NET {Environment.Version}, settings at {_c.Store.FilePath}");
+            Note("built on a supported .NET", Environment.Version.Major >= 10, Environment.Version.ToString());
             Note("shortcuts registered", _c.FailedHotKeys.Count == 0, string.Join(", ", _c.FailedHotKeys));
             Note("hidden when nothing is on", !_c.Window.IsVisible);
 
@@ -246,6 +247,24 @@ namespace Limelight
             _c.SetInkColor(Palette.Blue);
             var reloaded = SettingsStore.Load(_c.Store.FilePath);
             Note("settings are saved", reloaded.Data.AnnotationColor == Palette.ToHex(Palette.Blue), reloaded.Data.AnnotationColor);
+
+            // ---- a hand-edited settings file with unusable values ----
+            string badPath = Path.Combine(_dir, "bad_settings.json");
+            File.WriteAllText(badPath, "{\"RingRadius\": -50, \"RingStrokeWidth\": 1e9, \"LaserTrailDuration\": -1, "
+                                       + "\"AnnotationWidth\": 0, \"RingColor\": null, \"LaserColor\": \"blue-ish\", \"Tool\": \"99\"}");
+            var bad = SettingsStore.Load(badPath).Data;
+            Note("bad settings are pulled back into range",
+                 bad.RingRadius == 5 && bad.RingStrokeWidth == 40 && bad.LaserTrailDuration == 0 && bad.AnnotationWidth == 1
+                 && bad.RingColor == Palette.ToHex(Palette.Yellow) && bad.LaserColor == Palette.ToHex(Palette.Red)
+                 && bad.Tool == nameof(DrawingTool.Pen),
+                 $"{bad.RingRadius} {bad.RingStrokeWidth} {bad.LaserTrailDuration} {bad.AnnotationWidth} {bad.RingColor} {bad.LaserColor} {bad.Tool}");
+
+            // ---- the crash log cannot grow without limit ----
+            string crashDir = Path.Combine(_dir, "crashlog_test");
+            for (int i = 0; i < 500; i++) Program.LogCrash(new InvalidOperationException("self-test: repeated error"), crashDir);
+            for (int i = 0; i < 500; i++) Program.LogCrash(new InvalidOperationException("self-test: error " + i), crashDir);
+            long logSize = new FileInfo(Path.Combine(crashDir, "limelight_crash.txt")).Length;
+            Note("crash log is capped", logSize > 0 && logSize < 20000, $"{logSize} bytes after 1000 errors");
         }
     }
 }

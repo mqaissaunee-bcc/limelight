@@ -36,5 +36,14 @@ Keep `Limelight.exe` on a USB drive and run it from there. In the tray menu, tic
 
 Every push that touches `windows/` builds one portable `Limelight.exe` and runs
 `Limelight.exe --selftest` on a Windows machine (Actions > Build Limelight for
-Windows > Artifacts, including screenshots). Pushing a tag such as `win-v0.1.0`
-attaches the `.exe` to a release.
+Windows > Artifacts, including screenshots).
+
+The app is built on .NET 10, the long-term-support release (supported to November
+2028). The runtime is packed inside `Limelight.exe`, so nothing needs installing.
+
+To release: set `<Version>` in `windows/Limelight/Limelight.csproj`, push, then push a
+tag with the same number, such as `win-v0.2.0`. The release is made only if the tag
+matches that version, and it carries `Limelight.exe` plus `SHA256SUMS.txt`. To check a
+download, run `Get-FileHash Limelight.exe` in PowerShell and compare it with that file.
+
+The version you are running is at the top of the tray menu and in the icon's tooltip.
