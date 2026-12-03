@@ -76,7 +76,9 @@ jobs:
       - name: Write checksums
         working-directory: release
         run: |
-          ls -l
+          # Wherever the app sits inside the downloaded artifact, bring it to the top.
+          find . -mindepth 2 -type f -name Limelight.exe -exec mv {} . \\;
+          ls -lR
           test -f Limelight.exe
           sha256sum Limelight.exe | tee SHA256SUMS.txt
       - name: Attach to release
