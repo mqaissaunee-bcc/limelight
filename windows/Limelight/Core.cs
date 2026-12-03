@@ -89,6 +89,42 @@ namespace Limelight
         public string WhiteboardColor { get; set; } = Palette.ToHex(Palette.BoardWhite);
 
         public string Tool { get; set; } = nameof(DrawingTool.Pen);
+
+        /// <summary>Pull every value back into a usable range. The file can be edited by hand,
+        /// and a negative width or a missing colour must not stop the overlay drawing.</summary>
+        public void Sanitize()
+        {
+            var d = new SettingsData();
+            RingRadius = Keep(RingRadius, 5, 300, d.RingRadius);
+            RingStrokeWidth = Keep(RingStrokeWidth, 1, 40, d.RingStrokeWidth);
+            RingOpacity = Keep(RingOpacity, 0.05, 1, d.RingOpacity);
+            SpotlightRadius = Keep(SpotlightRadius, 20, 1000, d.SpotlightRadius);
+            SpotlightDimOpacity = Keep(SpotlightDimOpacity, 0, 1, d.SpotlightDimOpacity);
+            LaserDotSize = Keep(LaserDotSize, 2, 100, d.LaserDotSize);
+            LaserTrailDuration = Keep(LaserTrailDuration, 0, 5, d.LaserTrailDuration);
+            AnnotationWidth = Keep(AnnotationWidth, 1, 60, d.AnnotationWidth);
+            HighlighterOpacity = Keep(HighlighterOpacity, 0.05, 1, d.HighlighterOpacity);
+            FadeHoldDelay = Keep(FadeHoldDelay, 0, 60, d.FadeHoldDelay);
+            FadeDuration = Keep(FadeDuration, 0.05, 30, d.FadeDuration);
+
+            RingColor = Palette.ToHex(Palette.FromHex(RingColor, Palette.Yellow));
+            LaserColor = Palette.ToHex(Palette.FromHex(LaserColor, Palette.Red));
+            AnnotationColor = Palette.ToHex(Palette.FromHex(AnnotationColor, Palette.Red));
+            WhiteboardColor = Palette.ToHex(Palette.FromHex(WhiteboardColor, Palette.BoardWhite));
+            if (!Enum.TryParse<DrawingTool>(Tool, out var tool) || !Enum.IsDefined(typeof(DrawingTool), tool))
+                Tool = nameof(DrawingTool.Pen);
+        }
+
+        /// <summary>Put every setting back to what a fresh install has.</summary>
+        public void ResetToDefaults()
+        {
+            var fresh = new SettingsData();
+            foreach (var p in typeof(SettingsData).GetProperties())
+                if (p.CanRead && p.CanWrite) p.SetValue(this, p.GetValue(fresh));
+        }
+
+        private static double Keep(double value, double low, double high, double fallback) =>
+            double.IsFinite(value) ? Math.Clamp(value, low, high) : fallback;
     }
 
     public sealed class SettingsStore
@@ -122,6 +158,7 @@ namespace Limelight
                                  ?? new SettingsData();
             }
             catch { store.Data = new SettingsData(); }   // unreadable file: start from defaults
+            store.Data.Sanitize();
             return store;
         }
 

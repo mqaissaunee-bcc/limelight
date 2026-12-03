@@ -61,6 +61,7 @@ namespace Limelight
 
         private readonly List<LaserSample> _laser = new List<LaserSample>();
         private readonly DispatcherTimer _timer;
+        private readonly DispatcherTimer _saveTimer;
         private HwndSource? _messages;
         private bool _escapeRegistered;
         private bool _annotatingBeforeBoard;
@@ -73,6 +74,30 @@ namespace Limelight
             if (Enum.TryParse<DrawingTool>(Settings.Tool, out var tool)) Tool = tool;
             _timer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(15) };
             _timer.Tick += (_, _) => Tick();
+            // Sliders in the Settings window change a value many times a second; write the
+            // file once they have been still for a moment.
+            _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+            _saveTimer.Tick += (_, _) => { _saveTimer.Stop(); Store.Save(); };
+        }
+
+        /// <summary>A setting was changed in the Settings window: redraw now, save shortly.</summary>
+        public void SettingsChanged()
+        {
+            Settings.Sanitize();
+            _saveTimer.Stop();
+            _saveTimer.Start();
+            Invalidate();
+        }
+
+        public void ResetSettings()
+        {
+            Settings.ResetToDefaults();
+            Tool = DrawingTool.Pen;
+            _inkBeforeBoard = null;
+            if (WhiteboardOn) AdaptInkToBackdrop();
+            _saveTimer.Stop();
+            Store.Save();
+            UpdateOverlay();
         }
 
         public void Start()
@@ -100,6 +125,7 @@ namespace Limelight
         public void Shutdown()
         {
             _timer.Stop();
+            if (_saveTimer.IsEnabled) { _saveTimer.Stop(); Store.Save(); }
             if (_messages != null)
             {
                 foreach (var (action, _, _) in HotKeys) Native.UnregisterHotKey(_messages.Handle, (int)action + 1);

@@ -4,7 +4,8 @@
 //
 //  Renders LaTeX to a transparent image using KaTeX in an offscreen WKWebView.
 //  KaTeX (JS + CSS + fonts) is bundled fully inline in KaTeXBundle.html, so this
-//  works completely offline with no external resources. Rendering is async and
+//  works completely offline with no external resources. (To move to a newer
+//  KaTeX, rebuild that file with tools/build_katex_bundle.py.) Rendering is async and
 //  happens on commit (not live), which is why the math tool bakes the result to
 //  an image placed on the canvas.
 //

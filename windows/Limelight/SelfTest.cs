@@ -111,7 +111,8 @@ namespace Limelight
             var s = _c.Settings;
             await Task.Delay(700);
             var screen = WF.Screen.PrimaryScreen!.Bounds;
-            _log.Add($"NOTE screen {screen.Width}x{screen.Height}, .NET {Environment.Version}, settings at {_c.Store.FilePath}");
+            _log.Add($"NOTE Limelight {Program.Version}, screen {screen.Width}x{screen.Height}, .NET {Environment.Version}, settings at {_c.Store.FilePath}");
+            Note("built on a supported .NET", Environment.Version.Major >= 10, Environment.Version.ToString());
             Note("shortcuts registered", _c.FailedHotKeys.Count == 0, string.Join(", ", _c.FailedHotKeys));
             Note("hidden when nothing is on", !_c.Window.IsVisible);
 
@@ -242,10 +243,68 @@ namespace Limelight
             await Task.Delay(300);
             Note("hidden at the end", !_c.Window.IsVisible);
 
+            // ---- the Settings window ----
+            var prefs = new PreferencesWindow(_c);
+            prefs.Show();
+            await Task.Delay(700);
+            // Out of the way of the ring we are about to look at.
+            prefs.Left = Math.Max(0, System.Windows.SystemParameters.PrimaryScreenWidth - prefs.ActualWidth - 10);
+            prefs.Top = Math.Max(0, System.Windows.SystemParameters.PrimaryScreenHeight - prefs.ActualHeight - 60);
+            Note("settings window opens", prefs.IsVisible && prefs.ActualHeight > 200,
+                 $"{prefs.ActualWidth:F0}x{prefs.ActualHeight:F0}");
+            prefs.SetSlider("RingRadius", 60);
+            prefs.SetSlider("RingStrokeWidth", 8);
+            prefs.SetColor("RingColor", Palette.Blue);
+            prefs.SetColor("LaserColor", Palette.Green);
+            prefs.SetColor("AnnotationColor", Palette.Orange);
+            Note("settings window changes the settings",
+                 s.RingRadius == 60 && s.RingStrokeWidth == 8 && s.RingColor == Palette.ToHex(Palette.Blue)
+                 && s.LaserColor == Palette.ToHex(Palette.Green) && s.AnnotationColor == Palette.ToHex(Palette.Orange),
+                 $"{s.RingRadius} {s.RingStrokeWidth} {s.RingColor} {s.LaserColor} {s.AnnotationColor}");
+            _c.ToggleRing();
+            MoveTo(150, 150);
+            await Task.Delay(700);
+            using (var ringNow = Shot("7_settings"))
+            {
+                var (qx, qy) = Px(150 + 60, 150);
+                var onRing = ringNow.GetPixel(qx, qy);
+                Note("ring is drawn in the new color and size", onRing.B > 170 && onRing.R < 120, Rgb(onRing));
+            }
+            _c.ToggleRing();
+            await Task.Delay(700);       // longer than the save delay
+            var afterEdit = SettingsStore.Load(_c.Store.FilePath).Data;
+            Note("settings window changes are saved", afterEdit.RingRadius == 60
+                 && afterEdit.RingColor == Palette.ToHex(Palette.Blue), $"{afterEdit.RingRadius} {afterEdit.RingColor}");
+            _c.ResetSettings();
+            prefs.Refresh();
+            Note("reset puts the defaults back", s.RingRadius == 30 && s.RingColor == Palette.ToHex(Palette.Yellow)
+                 && s.AnnotationColor == Palette.ToHex(Palette.Red), $"{s.RingRadius} {s.RingColor} {s.AnnotationColor}");
+            prefs.Close();
+            await Task.Delay(300);
+            Note("hidden after the settings window closes", !_c.Window.IsVisible);
+
             // ---- settings ----
             _c.SetInkColor(Palette.Blue);
             var reloaded = SettingsStore.Load(_c.Store.FilePath);
             Note("settings are saved", reloaded.Data.AnnotationColor == Palette.ToHex(Palette.Blue), reloaded.Data.AnnotationColor);
+
+            // ---- a hand-edited settings file with unusable values ----
+            string badPath = Path.Combine(_dir, "bad_settings.json");
+            File.WriteAllText(badPath, "{\"RingRadius\": -50, \"RingStrokeWidth\": 1e9, \"LaserTrailDuration\": -1, "
+                                       + "\"AnnotationWidth\": 0, \"RingColor\": null, \"LaserColor\": \"blue-ish\", \"Tool\": \"99\"}");
+            var bad = SettingsStore.Load(badPath).Data;
+            Note("bad settings are pulled back into range",
+                 bad.RingRadius == 5 && bad.RingStrokeWidth == 40 && bad.LaserTrailDuration == 0 && bad.AnnotationWidth == 1
+                 && bad.RingColor == Palette.ToHex(Palette.Yellow) && bad.LaserColor == Palette.ToHex(Palette.Red)
+                 && bad.Tool == nameof(DrawingTool.Pen),
+                 $"{bad.RingRadius} {bad.RingStrokeWidth} {bad.LaserTrailDuration} {bad.AnnotationWidth} {bad.RingColor} {bad.LaserColor} {bad.Tool}");
+
+            // ---- the crash log cannot grow without limit ----
+            string crashDir = Path.Combine(_dir, "crashlog_test");
+            for (int i = 0; i < 500; i++) Program.LogCrash(new InvalidOperationException("self-test: repeated error"), crashDir);
+            for (int i = 0; i < 500; i++) Program.LogCrash(new InvalidOperationException("self-test: error " + i), crashDir);
+            long logSize = new FileInfo(Path.Combine(crashDir, "limelight_crash.txt")).Length;
+            Note("crash log is capped", logSize > 0 && logSize < 20000, $"{logSize} bytes after 1000 errors");
         }
     }
 }

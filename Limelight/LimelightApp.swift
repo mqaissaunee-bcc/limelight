@@ -20,7 +20,14 @@ private struct MenuContent: View {
     @ObservedObject var settings: Settings
     var openPreferences: () -> Void
 
+    /// The version set in the Xcode project (MARKETING_VERSION), e.g. "1.1".
+    private static let version =
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+
     var body: some View {
+        // Not a button, so the menu shows it greyed out: it only states the version.
+        Text("Limelight \(Self.version)")
+        Divider()
         Button("\(overlay.isRingVisible ? "Cursor Ring: On" : "Cursor Ring: Off")  \(settings.displayLabel(.toggleRing))") {
             overlay.toggleRing()
         }
