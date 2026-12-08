@@ -70,6 +70,7 @@ namespace Limelight
             menu.Items.Add(Item("Laser", _c.ToggleLaser, _c.LaserOn, HotKeyAction.ToggleLaser));
             menu.Items.Add(Item("Whiteboard", _c.ToggleWhiteboard, _c.WhiteboardOn, HotKeyAction.ToggleWhiteboard));
             menu.Items.Add(Item("Auto-Fade Ink", _c.ToggleAutoFade, _c.AutoFade, HotKeyAction.ToggleAutoFade));
+            menu.Items.Add(Item("Zoom Region", _c.ToggleZoom, _c.ZoomOn || _c.Selecting, HotKeyAction.ToggleZoom));
             menu.Items.Add(new WF.ToolStripSeparator());
 
             var tools = new WF.ToolStripMenuItem("Tool") { ShortcutKeyDisplayString = Shortcut(HotKeyAction.CycleTool) };

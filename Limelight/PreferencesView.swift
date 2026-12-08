@@ -27,6 +27,8 @@ struct PreferencesView: View {
                     .tabItem { Label("Annotation", systemImage: "highlighter") }
                 FadePrefs(settings: settings)
                     .tabItem { Label("Fade", systemImage: "timer") }
+                ZoomPrefs(settings: settings)
+                    .tabItem { Label("Zoom", systemImage: "plus.magnifyingglass") }
                 ToolbarPrefs(settings: settings)
                     .tabItem { Label("Toolbar", systemImage: "slider.horizontal.3") }
                 ShortcutsPrefs(settings: settings, onHotKeyRecording: onHotKeyRecording)
@@ -44,7 +46,7 @@ struct PreferencesView: View {
             }
             .padding(12)
         }
-        .frame(width: 520, height: 400)
+        .frame(width: 580, height: 400)
     }
 }
 
@@ -66,6 +68,27 @@ private struct ToolbarPrefs: View {
 }
 
 // MARK: - Tabs
+
+private struct ZoomPrefs: View {
+    @ObservedObject var settings: Settings
+    var body: some View {
+        Form {
+            Picker("Show the zoom", selection: $settings.data.zoomMode) {
+                Text("In a floating panel").tag(ZoomMode.panel)
+                Text("Full screen").tag(ZoomMode.fullScreen)
+            }
+            LabeledSlider(title: "Largest panel zoom", value: $settings.data.zoomMaxScale,
+                          range: 1.5...8, step: 0.5, decimals: 1)
+            Toggle("Outline the area being zoomed", isOn: $settings.data.zoomShowsOutline)
+            Text("Press \(settings.displayLabel(.toggleZoom)), then drag a rectangle around what to enlarge. Esc closes the zoom. The enlarged picture follows whatever scrolls under the rectangle. Changes here apply to the next zoom.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 4)
+        }
+        .padding()
+    }
+}
 
 private struct RingPrefs: View {
     @ObservedObject var settings: Settings

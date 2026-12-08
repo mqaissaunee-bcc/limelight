@@ -43,6 +43,9 @@ private struct MenuContent: View {
         Button("\(overlay.isWhiteboardOn ? "Whiteboard: On" : "Whiteboard: Off")  \(settings.displayLabel(.toggleWhiteboard))") {
             overlay.toggleWhiteboard()
         }
+        Button("\(overlay.isZoomOn ? "Zoom Region: On" : "Zoom Region: Off")  \(settings.displayLabel(.toggleZoom))") {
+            overlay.toggleZoom()
+        }
         Button("\(overlay.isAutoFade ? "Auto-Fade Ink: On" : "Auto-Fade Ink: Off")  \(settings.displayLabel(.toggleAutoFade))") {
             overlay.toggleAutoFade()
         }

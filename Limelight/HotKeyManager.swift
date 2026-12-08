@@ -33,7 +33,37 @@ final class HotKeyManager: NSObject {
     private var bindings: [HotKeyAction: HotKeyBinding] = [:]
     private var suspended = false
 
+    /// The temporary Escape hotkey (see `setEscape`). Kept apart from the
+    /// user's bindings so re-registering those never drops it.
+    private static let escapeID: UInt32 = 9_000
+    private var escapeRef: EventHotKeyRef?
+    private var escapeAction: (@MainActor () -> Void)?
+
     // MARK: - Public API
+
+    /// Register (or, with nil, release) a global Escape hotkey. Used while a
+    /// zoom is up: its windows never take keyboard focus, so Escape cannot
+    /// reach them the ordinary way. While registered, Escape does not reach the
+    /// app underneath.
+    func setEscape(_ action: (@MainActor () -> Void)?) {
+        if let escapeRef {
+            UnregisterEventHotKey(escapeRef)
+            self.escapeRef = nil
+        }
+        escapeAction = action
+        guard action != nil else { return }
+
+        installHandler()
+        var ref: EventHotKeyRef?
+        let hotKeyID = EventHotKeyID(signature: Self.signature, id: Self.escapeID)
+        let status = RegisterEventHotKey(UInt32(kVK_Escape), 0, hotKeyID,
+                                         GetApplicationEventTarget(), 0, &ref)
+        if status == noErr {
+            escapeRef = ref
+        } else {
+            NSLog("Limelight: failed to register Escape (status \(status))")
+        }
+    }
 
     /// Install the shared event handler and register the initial bindings.
     func configure(handlers: [HotKeyAction: @MainActor () -> Void],
@@ -66,6 +96,7 @@ final class HotKeyManager: NSObject {
 
     func unregister() {
         unregisterAll()
+        setEscape(nil)
         if let eventHandler {
             RemoveEventHandler(eventHandler)
             self.eventHandler = nil
@@ -136,6 +167,10 @@ final class HotKeyManager: NSObject {
     }
 
     @objc private func fire(_ id: NSNumber) {
+        if id.uint32Value == Self.escapeID {
+            escapeAction?()
+            return
+        }
         actionByID[id.uint32Value]?()
     }
 }

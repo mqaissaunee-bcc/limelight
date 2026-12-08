@@ -90,6 +90,14 @@ namespace Limelight
 
         public string Tool { get; set; } = nameof(DrawingTool.Pen);
 
+        // Zoom region
+        /// <summary>"Panel" (a floating panel beside the selection) or "FullScreen".</summary>
+        public string ZoomMode { get; set; } = nameof(Limelight.ZoomMode.Panel);
+        /// <summary>The most a floating panel enlarges. A full-screen zoom always fills the screen.</summary>
+        public double ZoomMaxScale { get; set; } = 3;
+        /// <summary>Outline the part of the screen being zoomed.</summary>
+        public bool ZoomShowsOutline { get; set; } = true;
+
         /// <summary>Pull every value back into a usable range. The file can be edited by hand,
         /// and a negative width or a missing colour must not stop the overlay drawing.</summary>
         public void Sanitize()
@@ -106,6 +114,7 @@ namespace Limelight
             HighlighterOpacity = Keep(HighlighterOpacity, 0.05, 1, d.HighlighterOpacity);
             FadeHoldDelay = Keep(FadeHoldDelay, 0, 60, d.FadeHoldDelay);
             FadeDuration = Keep(FadeDuration, 0.05, 30, d.FadeDuration);
+            ZoomMaxScale = Keep(ZoomMaxScale, 1.5, 8, d.ZoomMaxScale);
 
             RingColor = Palette.ToHex(Palette.FromHex(RingColor, Palette.Yellow));
             LaserColor = Palette.ToHex(Palette.FromHex(LaserColor, Palette.Red));
@@ -113,6 +122,8 @@ namespace Limelight
             WhiteboardColor = Palette.ToHex(Palette.FromHex(WhiteboardColor, Palette.BoardWhite));
             if (!Enum.TryParse<DrawingTool>(Tool, out var tool) || !Enum.IsDefined(typeof(DrawingTool), tool))
                 Tool = nameof(DrawingTool.Pen);
+            if (!Enum.TryParse<ZoomMode>(ZoomMode, out var zoom) || !Enum.IsDefined(typeof(ZoomMode), zoom))
+                ZoomMode = nameof(Limelight.ZoomMode.Panel);
         }
 
         /// <summary>Put every setting back to what a fresh install has.</summary>

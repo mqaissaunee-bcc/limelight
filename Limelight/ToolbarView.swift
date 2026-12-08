@@ -91,6 +91,11 @@ struct ToolbarView: View {
                 colorControl(color: $settings.data.laserColor,
                              isPresented: $showLaserColors, help: "Laser color")
             }
+            toggle("plus.magnifyingglass", isOn: controller.isZoomOn,
+                   help: "Zoom region", shortcut: settings.displayLabel(.toggleZoom),
+                   tint: .systemBlue) {
+                controller.toggleZoom()
+            }
             // Whiteboard toggle + its board/image controls (hideable in Prefs).
             if settings.data.showWhiteboard {
                 toggle("rectangle.fill", isOn: controller.isWhiteboardOn,

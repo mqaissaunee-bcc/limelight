@@ -12,8 +12,8 @@
     <RootNamespace>Limelight</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- The one place the version is set. The app shows it in the tray menu, and a
-         release is made only for a tag that matches it (win-v0.2.0). -->
-    <Version>0.2.0</Version>
+         release is made only for a tag that matches it (win-v0.3.0). -->
+    <Version>0.3.0</Version>
     <Product>Limelight</Product>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <InvariantGlobalization>true</InvariantGlobalization>
