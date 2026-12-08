@@ -49,8 +49,21 @@ final class ZoomCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         guard let display = content.displays.first(where: { $0.displayID == displayID }) else {
             throw ZoomCaptureError.displayNotFound
         }
-        let excluded = content.windows.filter { Int($0.windowID) == excludedWindowNumber }
-        let filter = SCContentFilter(display: display, excludingWindows: excluded)
+        // Leave the zoom panel out of its own picture. Excluding Limelight as an
+        // app (and then letting its other windows back in) does not depend on
+        // the brand-new panel already being in the system's window list; only
+        // if Limelight itself is somehow not listed, fall back to the window.
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        let ownWindows = content.windows.filter { $0.owningApplication?.processID == ownPID }
+        let filter: SCContentFilter
+        if let ownApp = content.applications.first(where: { $0.processID == ownPID }) {
+            // The ring, laser and ink windows stay in, so they show enlarged.
+            let keep = ownWindows.filter { Int($0.windowID) != excludedWindowNumber }
+            filter = SCContentFilter(display: display, excludingApplications: [ownApp], exceptingWindows: keep)
+        } else {
+            let excluded = ownWindows.filter { Int($0.windowID) == excludedWindowNumber }
+            filter = SCContentFilter(display: display, excludingWindows: excluded)
+        }
 
         let configuration = SCStreamConfiguration()
         configuration.sourceRect = sourceRect
@@ -98,6 +111,7 @@ final class ZoomCapture: NSObject, SCStreamOutput, SCStreamDelegate {
 
     nonisolated func stream(_ stream: SCStream, didStopWithError error: any Error) {
         Task { @MainActor [weak self] in
+            NSLog("Limelight zoom: capture stopped by the system: \(error)")
             guard let self, self.stream != nil else { return }
             self.stream = nil
             self.onStop?()

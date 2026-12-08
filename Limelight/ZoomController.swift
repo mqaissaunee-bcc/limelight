@@ -181,17 +181,19 @@ final class ZoomController {
 
     // MARK: - Screen Recording permission
 
-    /// True if macOS already lets Limelight capture the screen. If not, ask:
-    /// the first time with the system's own prompt, afterwards with directions
-    /// to the setting (macOS shows its prompt only once).
+    /// True if macOS already lets Limelight capture the screen. If not, ask
+    /// macOS for it every time: that is what puts Limelight in the Screen
+    /// Recording list in System Settings (and puts it back if it was removed
+    /// there). macOS shows its own prompt only the first time, so on later
+    /// tries also show directions to the setting.
     private func hasScreenRecordingAccess() -> Bool {
         if CGPreflightScreenCaptureAccess() { return true }
+        if CGRequestScreenCaptureAccess() { return true }
         let defaults = UserDefaults.standard
         if defaults.bool(forKey: Self.askedForAccessKey) {
             showAccessHelp()
         } else {
             defaults.set(true, forKey: Self.askedForAccessKey)
-            if CGRequestScreenCaptureAccess() { return true }
         }
         return false
     }
