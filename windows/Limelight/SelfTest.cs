@@ -243,6 +243,86 @@ namespace Limelight
             await Task.Delay(300);
             Note("hidden at the end", !_c.Window.IsVisible);
 
+            // ---- zoom region: where the window goes (sums only, nothing on screen) ----
+            var hd = new SD.Rectangle(0, 0, 1920, 1080);
+            var leftish = new SD.Rectangle(100, 300, 400, 300);
+            var beside = ZoomLayout.Plan(hd, leftish, 3, false);
+            Note("zoom panel goes beside the selection",
+                 !beside.FullScreen && Math.Abs(beside.Scale - 3) < 0.01 && hd.Contains(beside.Window)
+                 && !beside.Window.IntersectsWith(leftish) && beside.Window.Left > leftish.Right,
+                 $"{beside.Window} x{beside.Scale:F2}");
+            var rightish = new SD.Rectangle(1500, 300, 400, 300);
+            var otherSide = ZoomLayout.Plan(hd, rightish, 3, false);
+            Note("zoom panel moves to the side with room",
+                 !otherSide.FullScreen && hd.Contains(otherSide.Window) && !otherSide.Window.IntersectsWith(rightish)
+                 && otherSide.Window.Right < rightish.Left, $"{otherSide.Window} x{otherSide.Scale:F2}");
+            var huge = ZoomLayout.Plan(hd, new SD.Rectangle(100, 100, 1700, 900), 3, false);
+            Note("a selection too big for a panel goes full screen", huge.FullScreen && huge.Window == hd, $"x{huge.Scale:F2}");
+            var filled = ZoomLayout.Plan(hd, leftish, 3, true);
+            Note("full screen zoom fills the screen", filled.FullScreen && filled.Window == hd
+                 && Math.Abs(filled.Scale - 3.6) < 0.01 && filled.View.Width == 1440 && filled.View.Height == 1080,
+                 $"{filled.View} x{filled.Scale:F2}");
+
+            // ---- zoom region: the real thing, started with the real shortcut ----
+            await Chord(Native.VK_CONTROL, Native.VK_MENU, 'M');
+            await Task.Delay(500);
+            Note("Ctrl+Alt+M starts choosing a zoom region", _c.Selecting);
+            if (!_c.Selecting) _c.ToggleZoom();
+            await Task.Delay(300);
+            Note("mouse is captured while choosing", !_c.Window.IsClickThrough
+                 && (Native.GetExStyle(_c.Window.Handle) & Native.WS_EX_TRANSPARENT) == 0);
+            await Chord(Native.VK_ESCAPE);
+            await Task.Delay(400);
+            Note("Esc cancels choosing", !_c.Selecting && !_c.ZoomOn);
+
+            _c.ToggleZoom();
+            await Task.Delay(300);
+            await Drag(300, 300, 312, 310);
+            Note("a tiny drag is ignored", !_c.Selecting && !_c.ZoomOn);
+
+            _c.ToggleZoom();
+            await Task.Delay(300);
+            await Drag(200, 200, 500, 380);
+            await Task.Delay(500);
+            Note("dragging a rectangle starts the zoom", _c.ZoomOn && !_c.Selecting, $"source {_c.ZoomSourcePixels}");
+            Note("zoom window is on screen", _c.ZoomIsLive, $"window {_c.ZoomWindowBounds}");
+            Note("zoom window is where it was planned", _c.ZoomWindowActualBounds == _c.ZoomWindowBounds,
+                 $"planned {_c.ZoomWindowBounds}, actual {_c.ZoomWindowActualBounds}");
+            Note("zoom panel does not cover what it shows", _c.ZoomOn && !_c.ZoomIsFullScreen
+                 && !_c.ZoomWindowBounds.IntersectsWith(_c.ZoomSourcePixels) && screen.Contains(_c.ZoomWindowBounds));
+            Note("mouse passes through while zoomed", _c.Window.IsClickThrough
+                 && (Native.GetExStyle(_c.Window.Handle) & Native.WS_EX_TRANSPARENT) != 0);
+            using (var zoomed = Shot("8_zoom"))
+            {
+                // For the record only: a test machine without a real display may not draw the
+                // magnifier, and that must not stop a build.
+                var w = _c.ZoomWindowBounds;
+                if (!w.IsEmpty)
+                {
+                    var edge = zoomed.GetPixel(w.X + 1, w.Y + 1);
+                    _log.Add("NOTE zoom panel edge pixel " + Rgb(edge) + (Near(edge, Palette.Yellow, 60) ? " (yellow, as expected)" : " (not yellow)"));
+                }
+            }
+            await Chord(Native.VK_ESCAPE);
+            await Task.Delay(400);
+            Note("Esc closes the zoom", !_c.ZoomOn && _c.ZoomWindowBounds.IsEmpty);
+
+            s.ZoomMode = nameof(ZoomMode.FullScreen);
+            _c.ToggleZoom();
+            await Task.Delay(300);
+            await Drag(200, 200, 500, 380);
+            await Task.Delay(500);
+            Note("full screen zoom covers the screen", _c.ZoomOn && _c.ZoomIsFullScreen && _c.ZoomWindowBounds == screen,
+                 $"window {_c.ZoomWindowBounds}");
+            Shot("9_zoom_full").Dispose();
+            await Chord(Native.VK_CONTROL, Native.VK_MENU, 'M');
+            await Task.Delay(400);
+            Note("Ctrl+Alt+M closes the zoom", !_c.ZoomOn);
+            if (_c.ZoomOn) _c.StopZoom();
+            s.ZoomMode = nameof(ZoomMode.Panel);
+            await Task.Delay(300);
+            Note("hidden after the zoom closes", !_c.Window.IsVisible);
+
             // ---- the Settings window ----
             var prefs = new PreferencesWindow(_c);
             prefs.Show();
@@ -261,6 +341,10 @@ namespace Limelight
                  s.RingRadius == 60 && s.RingStrokeWidth == 8 && s.RingColor == Palette.ToHex(Palette.Blue)
                  && s.LaserColor == Palette.ToHex(Palette.Green) && s.AnnotationColor == Palette.ToHex(Palette.Orange),
                  $"{s.RingRadius} {s.RingStrokeWidth} {s.RingColor} {s.LaserColor} {s.AnnotationColor}");
+            prefs.SetChoice("ZoomMode", nameof(ZoomMode.FullScreen));
+            prefs.SetSlider("ZoomMaxScale", 5);
+            Note("settings window changes the zoom settings",
+                 s.ZoomMode == nameof(ZoomMode.FullScreen) && s.ZoomMaxScale == 5, $"{s.ZoomMode} {s.ZoomMaxScale}");
             _c.ToggleRing();
             MoveTo(150, 150);
             await Task.Delay(700);
@@ -278,7 +362,9 @@ namespace Limelight
             _c.ResetSettings();
             prefs.Refresh();
             Note("reset puts the defaults back", s.RingRadius == 30 && s.RingColor == Palette.ToHex(Palette.Yellow)
-                 && s.AnnotationColor == Palette.ToHex(Palette.Red), $"{s.RingRadius} {s.RingColor} {s.AnnotationColor}");
+                 && s.AnnotationColor == Palette.ToHex(Palette.Red) && s.ZoomMode == nameof(ZoomMode.Panel)
+                 && s.ZoomMaxScale == 3 && s.ZoomShowsOutline,
+                 $"{s.RingRadius} {s.RingColor} {s.AnnotationColor} {s.ZoomMode} {s.ZoomMaxScale}");
             prefs.Close();
             await Task.Delay(300);
             Note("hidden after the settings window closes", !_c.Window.IsVisible);
@@ -291,12 +377,13 @@ namespace Limelight
             // ---- a hand-edited settings file with unusable values ----
             string badPath = Path.Combine(_dir, "bad_settings.json");
             File.WriteAllText(badPath, "{\"RingRadius\": -50, \"RingStrokeWidth\": 1e9, \"LaserTrailDuration\": -1, "
-                                       + "\"AnnotationWidth\": 0, \"RingColor\": null, \"LaserColor\": \"blue-ish\", \"Tool\": \"99\"}");
+                                       + "\"AnnotationWidth\": 0, \"RingColor\": null, \"LaserColor\": \"blue-ish\", \"Tool\": \"99\", "
+                                       + "\"ZoomMaxScale\": 99, \"ZoomMode\": \"Sideways\"}");
             var bad = SettingsStore.Load(badPath).Data;
             Note("bad settings are pulled back into range",
                  bad.RingRadius == 5 && bad.RingStrokeWidth == 40 && bad.LaserTrailDuration == 0 && bad.AnnotationWidth == 1
                  && bad.RingColor == Palette.ToHex(Palette.Yellow) && bad.LaserColor == Palette.ToHex(Palette.Red)
-                 && bad.Tool == nameof(DrawingTool.Pen),
+                 && bad.Tool == nameof(DrawingTool.Pen) && bad.ZoomMaxScale == 8 && bad.ZoomMode == nameof(ZoomMode.Panel),
                  $"{bad.RingRadius} {bad.RingStrokeWidth} {bad.LaserTrailDuration} {bad.AnnotationWidth} {bad.RingColor} {bad.LaserColor} {bad.Tool}");
 
             // ---- the crash log cannot grow without limit ----

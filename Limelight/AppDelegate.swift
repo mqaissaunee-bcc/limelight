@@ -42,7 +42,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .cycleTool:        { [overlayController] in overlayController.cycleTool() },
             .undo:             { [overlayController] in overlayController.undo() },
             .clear:            { [overlayController] in overlayController.clear() },
-            .toggleToolbar:    { [overlayController] in overlayController.toggleToolbar() }
+            .toggleToolbar:    { [overlayController] in overlayController.toggleToolbar() },
+            .toggleZoom:       { [overlayController] in overlayController.toggleZoom() }
         ]
         hotKeyManager.configure(handlers: handlers,
                                 bindings: HotKeyAction.resolve(settings.data.shortcuts))
@@ -59,6 +60,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Let Preferences release the hotkeys while recording a new one.
         preferences.onHotKeyRecording = { [hotKeyManager] recording in
             recording ? hotKeyManager.suspend() : hotKeyManager.resume()
+        }
+
+        // While a zoom is up (or its rectangle is being chosen), Escape closes
+        // it. The zoom never takes keyboard focus, so this is a global hotkey
+        // that exists only for that time.
+        overlayController.onZoomActiveChanged = { [hotKeyManager, overlayController] active in
+            if active {
+                hotKeyManager.setEscape { overlayController.endZoom() }
+            } else {
+                hotKeyManager.setEscape(nil)
+            }
         }
 
         // Reopen the toolbar where/how it was last left, if it was showing.

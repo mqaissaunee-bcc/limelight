@@ -19,6 +19,7 @@ namespace Limelight
         private readonly Dictionary<string, Slider> _sliders = new Dictionary<string, Slider>();
         private readonly Dictionary<string, Action<Color>> _colorSetters = new Dictionary<string, Action<Color>>();
         private readonly List<Action> _refreshers = new List<Action>();
+        private readonly Dictionary<string, Action<string>> _choices = new Dictionary<string, Action<string>>();
         private bool _loading;
 
         public PreferencesWindow(Controller controller)
@@ -60,6 +61,16 @@ namespace Limelight
                 SliderRow("FadeHoldDelay", "Stay for (seconds)", 0.5, 10, 0.5, 1, s => s.FadeHoldDelay, (s, v) => s.FadeHoldDelay = v),
                 SliderRow("FadeDuration", "Fade over (seconds)", 0.2, 5, 0.1, 1, s => s.FadeDuration, (s, v) => s.FadeDuration = v),
                 Hint("Used when Auto-Fade Ink is on (Ctrl+Alt+F).")));
+            tabs.Items.Add(Tab("Zoom",
+                ChoiceRow("ZoomMode", "Show the zoom",
+                          new[] { (nameof(ZoomMode.Panel), "In a floating panel"), (nameof(ZoomMode.FullScreen), "Full screen") },
+                          s => s.ZoomMode, (s, v) => s.ZoomMode = v),
+                SliderRow("ZoomMaxScale", "Largest panel zoom (x)", 1.5, 8, 0.5, 1, s => s.ZoomMaxScale, (s, v) => s.ZoomMaxScale = v),
+                Toggle("Outline the area being zoomed", () => _c.Settings.ZoomShowsOutline,
+                       () => { _c.Settings.ZoomShowsOutline = !_c.Settings.ZoomShowsOutline; _c.SettingsChanged(); }),
+                Hint("Press Ctrl+Alt+M, then drag a rectangle around what to enlarge. Esc closes the zoom. "
+                     + "The enlarged picture follows whatever scrolls under the rectangle. "
+                     + "Changes here apply to the next zoom.")));
 
             var version = new TextBlock
             {
@@ -95,6 +106,9 @@ namespace Limelight
 
         /// <summary>Pick a color as the user would. The key is the setting's name.</summary>
         internal void SetColor(string key, Color color) => _colorSetters[key](color);
+
+        /// <summary>Pick from a drop-down as the user would. The key is the setting's name.</summary>
+        internal void SetChoice(string key, string value) => _choices[key](value);
 
         /// <summary>Show what the settings are now (after a reset, or a change made elsewhere).</summary>
         public void Refresh()
@@ -182,6 +196,36 @@ namespace Limelight
             {
                 slider.Value = Math.Clamp(get(_c.Settings), min, max);
                 shown.Text = Format(slider.Value);
+            });
+            return grid;
+        }
+
+        /// <summary>A drop-down of named choices. The key is the setting's name.</summary>
+        private UIElement ChoiceRow(string key, string title, (string Value, string Label)[] choices,
+                                    Func<SettingsData, string> get, Action<SettingsData, string> set)
+        {
+            var grid = Row(title);
+            var box = new ComboBox { VerticalAlignment = VerticalAlignment.Center };
+            foreach (var (value, label) in choices) box.Items.Add(new ComboBoxItem { Content = label, Tag = value });
+            box.SelectionChanged += (_, _) =>
+            {
+                if (_loading || box.SelectedItem is not ComboBoxItem item) return;
+                set(_c.Settings, (string)item.Tag);
+                _c.SettingsChanged();
+            };
+            Grid.SetColumn(box, 1);
+            Grid.SetColumnSpan(box, 2);
+            grid.Children.Add(box);
+            _choices[key] = value =>
+            {
+                foreach (ComboBoxItem item in box.Items)
+                    if ((string)item.Tag == value) { box.SelectedItem = item; return; }
+            };
+            _refreshers.Add(() =>
+            {
+                string now = get(_c.Settings);
+                foreach (ComboBoxItem item in box.Items)
+                    if ((string)item.Tag == now) { box.SelectedItem = item; break; }
             });
             return grid;
         }

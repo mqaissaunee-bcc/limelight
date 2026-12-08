@@ -15,7 +15,7 @@ namespace Limelight
     public enum HotKeyAction
     {
         ToggleAnnotation, ToggleRing, ToggleSpotlight, ToggleLaser, ToggleWhiteboard,
-        ToggleAutoFade, CycleTool, Undo, Clear,
+        ToggleAutoFade, CycleTool, Undo, Clear, ToggleZoom,
     }
 
     public sealed class Controller
@@ -32,6 +32,7 @@ namespace Limelight
             (HotKeyAction.CycleTool, "Cycle Tool", 'T'),
             (HotKeyAction.Undo, "Undo", 'Z'),
             (HotKeyAction.Clear, "Clear", 'C'),
+            (HotKeyAction.ToggleZoom, "Zoom Region", 'M'),
         };
         private const int EscapeHotKeyId = 900;
 
@@ -47,6 +48,24 @@ namespace Limelight
         public bool AutoFade { get; private set; }
         public DrawingTool Tool { get; private set; } = DrawingTool.Pen;
         public bool DrawingActive => Annotating || WhiteboardOn;
+
+        /// <summary>True while the user is dragging out the part of the screen to zoom.</summary>
+        public bool Selecting { get; private set; }
+        /// <summary>The rectangle being dragged, in the overlay's own units; null before the drag starts.</summary>
+        public Rect? Selection { get; private set; }
+        /// <summary>True while the zoom window is up.</summary>
+        public bool ZoomOn { get; private set; }
+        /// <summary>The part of the screen being zoomed, in the overlay's own units.</summary>
+        public Rect ZoomSource { get; private set; }
+        public bool ZoomIsFullScreen => _zoom != null && _zoom.Plan.FullScreen;
+        /// <summary>The zoom window's place on screen, in pixels; empty when there is no zoom.</summary>
+        public System.Drawing.Rectangle ZoomWindowBounds => _zoom?.Plan.Window ?? System.Drawing.Rectangle.Empty;
+        /// <summary>Where the zoom window really is, as Windows reports it; empty when there is no zoom.</summary>
+        public System.Drawing.Rectangle ZoomWindowActualBounds => _zoom?.ActualBounds ?? System.Drawing.Rectangle.Empty;
+        /// <summary>The part of the screen being zoomed, in pixels; empty when there is no zoom.</summary>
+        public System.Drawing.Rectangle ZoomSourcePixels { get; private set; }
+        /// <summary>True when the zoom window is on screen and the magnifier in it is running.</summary>
+        public bool ZoomIsLive => _zoom != null && _zoom.IsLive && Native.IsWindowVisible(_zoom.Handle);
 
         public List<Stroke> Strokes { get; } = new List<Stroke>();
         public Stroke? ActiveStroke { get; private set; }
@@ -67,6 +86,8 @@ namespace Limelight
         private bool _annotatingBeforeBoard;
         private string? _inkBeforeBoard;
         private bool _dirty;
+        private ZoomWindow? _zoom;
+        private Point _selectionStart;
 
         public Controller(SettingsStore store)
         {
@@ -119,12 +140,21 @@ namespace Limelight
         private void SystemEvents_Attach()
         {
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged += (_, _) =>
-                Window.Dispatcher.BeginInvoke(new Action(() => { Window.FitToScreen(); Invalidate(); }));
+                Window.Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    // The zoom was laid out for the old screen; close it rather than show the wrong place.
+                    if (Selecting) CancelSelection();
+                    if (ZoomOn) StopZoom();
+                    Window.FitToScreen();
+                    Invalidate();
+                }));
         }
 
         public void Shutdown()
         {
             _timer.Stop();
+            CloseZoomWindow();
+            ZoomWindow.ReleaseMagnifier();
             if (_saveTimer.IsEnabled) { _saveTimer.Stop(); Store.Save(); }
             if (_messages != null)
             {
@@ -161,6 +191,7 @@ namespace Limelight
                 case HotKeyAction.CycleTool: CycleTool(); break;
                 case HotKeyAction.Undo: Undo(); break;
                 case HotKeyAction.Clear: Clear(); break;
+                case HotKeyAction.ToggleZoom: ToggleZoom(); break;
             }
         }
 
@@ -172,11 +203,135 @@ namespace Limelight
         // ---- annotation ----
         public void ToggleAnnotation() { Annotating = !Annotating; UpdateOverlay(); }
 
-        /// <summary>Esc leaves the board if one is up, otherwise leaves annotation.</summary>
+        /// <summary>Esc closes the zoom first; then leaves the board if one is up, otherwise
+        /// leaves annotation.</summary>
         public void Escape()
         {
-            if (WhiteboardOn) HideWhiteboard();
+            if (Selecting) CancelSelection();
+            else if (ZoomOn) StopZoom();
+            else if (WhiteboardOn) HideWhiteboard();
             else if (Annotating) { Annotating = false; UpdateOverlay(); }
+        }
+
+        // ---- zoom region ----
+        /// <summary>Ctrl+Alt+M: start choosing what to zoom, or close the zoom that is up.</summary>
+        public void ToggleZoom()
+        {
+            if (Selecting) CancelSelection();
+            else if (ZoomOn) StopZoom();
+            else StartSelection();
+        }
+
+        private void StartSelection()
+        {
+            // The drag needs the mouse, and so does drawing: leave the board and annotation
+            // first. Ink already on screen stays, and will show in the zoom.
+            if (WhiteboardOn) HideWhiteboard();
+            Annotating = false;
+            ActiveStroke = null;
+            Selection = null;
+            Selecting = true;
+            UpdateOverlay();
+        }
+
+        public void CancelSelection()
+        {
+            Selecting = false;
+            Selection = null;
+            UpdateOverlay();
+        }
+
+        public void BeginSelection(Point at)
+        {
+            if (!Selecting) return;
+            _selectionStart = at;
+            Selection = new Rect(at, at);
+            Invalidate();
+        }
+
+        public void ContinueSelection(Point at)
+        {
+            if (!Selecting || Selection == null) return;
+            Selection = new Rect(_selectionStart, at);
+            Invalidate();
+        }
+
+        /// <summary>The drag ended. A null point, or a tiny rectangle, cancels.</summary>
+        public void EndSelection(Point? at)
+        {
+            if (!Selecting) return;
+            if (Selection == null) return;             // the mouse went up without having gone down
+            var chosen = at.HasValue ? new Rect(_selectionStart, at.Value) : Rect.Empty;
+            Selecting = false;
+            Selection = null;
+            if (chosen.IsEmpty || chosen.Width < ZoomLayout.MinSelection || chosen.Height < ZoomLayout.MinSelection)
+            {
+                UpdateOverlay();
+                return;
+            }
+            StartZoom(chosen);
+        }
+
+        private void StartZoom(Rect source)
+        {
+            CloseZoomWindow();
+            try
+            {
+                if (!ZoomWindow.EnsureMagnifier()) throw new InvalidOperationException("MagInitialize failed");
+
+                // The overlay works in its own units; the magnifier wants screen pixels.
+                var topLeft = Window.Canvas.PointToScreen(source.TopLeft);
+                var bottomRight = Window.Canvas.PointToScreen(source.BottomRight);
+                var pixels = System.Drawing.Rectangle.FromLTRB(
+                    (int)Math.Round(topLeft.X), (int)Math.Round(topLeft.Y),
+                    (int)Math.Round(bottomRight.X), (int)Math.Round(bottomRight.Y));
+                var screen = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
+                pixels.Intersect(screen);
+
+                bool fullScreen = Settings.ZoomMode == nameof(ZoomMode.FullScreen);
+                var plan = ZoomLayout.Plan(screen, pixels, Settings.ZoomMaxScale, fullScreen);
+                if (plan.Scale < ZoomLayout.MinUsefulScale)
+                {
+                    // Nearly the whole screen was chosen: there is no room to make it bigger.
+                    ZoomOn = false;
+                    Notice?.Invoke("That area is too big to enlarge. Choose a smaller one.");
+                    UpdateOverlay();
+                    return;
+                }
+                var edge = Palette.Yellow;
+                _zoom = new ZoomWindow(pixels, plan, System.Drawing.Color.FromArgb(edge.R, edge.G, edge.B));
+                _zoom.Show();
+                _zoom.Place();
+                if (!_zoom.IsLive) throw new InvalidOperationException("the magnifier control could not be created");
+
+                ZoomSource = source;
+                ZoomSourcePixels = pixels;
+                ZoomOn = true;
+            }
+            catch (Exception)
+            {
+                // Never leave a dead window up: close it and say so.
+                CloseZoomWindow();
+                ZoomOn = false;
+                Notice?.Invoke("Zoom isn't available on this PC.");
+            }
+            UpdateOverlay();
+        }
+
+        public void StopZoom()
+        {
+            CloseZoomWindow();
+            ZoomOn = false;
+            UpdateOverlay();
+        }
+
+        private void CloseZoomWindow()
+        {
+            var zoom = _zoom;
+            _zoom = null;
+            ZoomSourcePixels = System.Drawing.Rectangle.Empty;
+            if (zoom == null) return;
+            try { zoom.Close(); zoom.Dispose(); } catch (Exception) { }
         }
 
         // ---- whiteboard ----
@@ -316,24 +471,28 @@ namespace Limelight
         }
 
         // ---- keeping the window in step ----
-        private bool NeedsTimer => RingOn || SpotlightOn || LaserOn || Strokes.Any(s => s.Fades);
-        public bool OverlayNeeded => RingOn || SpotlightOn || LaserOn || DrawingActive || Strokes.Count > 0;
+        private bool NeedsTimer => RingOn || SpotlightOn || LaserOn || ZoomOn || Strokes.Any(s => s.Fades);
+        public bool OverlayNeeded => RingOn || SpotlightOn || LaserOn || DrawingActive || Strokes.Count > 0
+                                     || Selecting || ZoomOn;
 
         public void UpdateOverlay()
         {
             if (OverlayNeeded)
             {
-                Window.SetClickThrough(!DrawingActive);
-                Window.Cursor = DrawingActive ? Cursors.Pen : Cursors.Arrow;
+                Window.SetClickThrough(!(DrawingActive || Selecting));
+                Window.Cursor = Selecting ? Cursors.Cross : DrawingActive ? Cursors.Pen : Cursors.Arrow;
                 if (!Window.IsVisible) Window.Show();
                 Window.BringToTop();
+                // The zoom goes above the overlay. Full screen, that keeps the ring from being
+                // drawn twice: once at the real pointer and once, enlarged, in the picture.
+                _zoom?.BringToTop();
                 ReadCursor();
             }
             else if (Window.IsVisible)
             {
                 Window.Hide();
             }
-            SetEscapeHotKey(DrawingActive);
+            SetEscapeHotKey(DrawingActive || Selecting || ZoomOn);
             if (NeedsTimer) _timer.Start(); else _timer.Stop();
             Invalidate();
             StateChanged?.Invoke();
@@ -369,6 +528,13 @@ namespace Limelight
         {
             var now = DateTime.UtcNow;
             if (ReadCursor()) _dirty = true;
+
+            if (ZoomOn)
+            {
+                // If the zoom window has gone (closed from outside), end the zoom cleanly.
+                if (_zoom == null || _zoom.IsDisposed || !_zoom.IsLive) { StopZoom(); return; }
+                _zoom.RefreshPicture();
+            }
 
             if (LaserOn)
             {

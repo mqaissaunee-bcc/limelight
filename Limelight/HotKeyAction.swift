@@ -21,6 +21,7 @@ enum HotKeyAction: String, CaseIterable, Identifiable, Codable {
     case undo
     case clear
     case toggleToolbar
+    case toggleZoom
 
     var id: String { rawValue }
 
@@ -37,6 +38,7 @@ enum HotKeyAction: String, CaseIterable, Identifiable, Codable {
         case .undo:             return "Undo"
         case .clear:            return "Clear"
         case .toggleToolbar:    return "Show / Hide Toolbar"
+        case .toggleZoom:       return "Zoom Region"
         }
     }
 
@@ -52,6 +54,7 @@ enum HotKeyAction: String, CaseIterable, Identifiable, Codable {
         case .undo:             return .init(keyCode: UInt32(kVK_ANSI_Z), modifiers: HotKeyBinding.controlOption, keyLabel: "Z")
         case .clear:            return .init(keyCode: UInt32(kVK_ANSI_C), modifiers: HotKeyBinding.controlOption, keyLabel: "C")
         case .toggleToolbar:    return .init(keyCode: UInt32(kVK_ANSI_H), modifiers: HotKeyBinding.controlOption, keyLabel: "H")
+        case .toggleZoom:       return .init(keyCode: UInt32(kVK_ANSI_M), modifiers: HotKeyBinding.controlOption, keyLabel: "M")
         }
     }
 

@@ -63,6 +63,14 @@ struct SettingsData: Codable, Equatable {
     var showTextTool: Bool = true
     var showMathTool: Bool = true
 
+    // Zoom region
+    /// A floating panel beside the selection, or the whole display.
+    var zoomMode: ZoomMode = .panel
+    /// The most a floating panel enlarges. A full-screen zoom fills the display.
+    var zoomMaxScale: Double = 3
+    /// Outline the part of the screen being zoomed.
+    var zoomShowsOutline: Bool = true
+
     // Global hotkeys (HotKeyAction.rawValue → binding).
     var shortcuts: [String: HotKeyBinding] = HotKeyAction.defaultBindings
 }
@@ -83,6 +91,7 @@ extension SettingsData {
         case textFontSize
         case mathUsesLatex
         case showWhiteboard, showTextTool, showMathTool
+        case zoomMode, zoomMaxScale, zoomShowsOutline
         case shortcuts
     }
 
@@ -114,6 +123,11 @@ extension SettingsData {
         showWhiteboard = try c.decodeIfPresent(Bool.self, forKey: .showWhiteboard) ?? showWhiteboard
         showTextTool = try c.decodeIfPresent(Bool.self, forKey: .showTextTool) ?? showTextTool
         showMathTool = try c.decodeIfPresent(Bool.self, forKey: .showMathTool) ?? showMathTool
+        // An unknown mode (a settings file from a newer version) falls back to the default.
+        zoomMode = (try? c.decodeIfPresent(ZoomMode.self, forKey: .zoomMode)) ?? zoomMode
+        let storedZoomScale = try c.decodeIfPresent(Double.self, forKey: .zoomMaxScale) ?? zoomMaxScale
+        zoomMaxScale = min(max(storedZoomScale, 1.5), 8)
+        zoomShowsOutline = try c.decodeIfPresent(Bool.self, forKey: .zoomShowsOutline) ?? zoomShowsOutline
         var stored = try c.decodeIfPresent([String: HotKeyBinding].self, forKey: .shortcuts) ?? shortcuts
         for (key, value) in HotKeyAction.defaultBindings where stored[key] == nil { stored[key] = value }
         shortcuts = stored

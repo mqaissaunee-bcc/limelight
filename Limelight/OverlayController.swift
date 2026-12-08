@@ -32,6 +32,13 @@ final class OverlayController: ObservableObject {
     @Published private(set) var isToolbarVisible = false
     /// The active drawing tool; drives the toolbar tool selection.
     @Published private(set) var activeTool: DrawingTool = .pen
+    /// True while a zoom region is being chosen or shown; drives the "Zoom
+    /// Region" menu label and toolbar button.
+    @Published private(set) var isZoomOn = false
+
+    /// Told when the zoom becomes active or idle, so the app delegate can keep
+    /// a global Escape hotkey registered for exactly that long.
+    var onZoomActiveChanged: ((Bool) -> Void)?
 
     /// The single source of truth for all tunables (colors, sizes, durations).
     let settings: Settings
@@ -46,6 +53,7 @@ final class OverlayController: ObservableObject {
     private let cursorRing = CursorRing()
     private let spotlight = Spotlight()
     private let laser = Laser()
+    private let zoom: ZoomController
     private var toolbarPanel: ToolbarPanel?
     /// Lazily created on first LaTeX render (loads the KaTeX bundle).
     private lazy var katex = KaTeXRenderer()
@@ -63,6 +71,27 @@ final class OverlayController: ObservableObject {
 
     init(settings: Settings) {
         self.settings = settings
+        self.zoom = ZoomController(settings: settings)
+
+        // Choosing a zoom region needs the mouse, and so does drawing: leave
+        // the board and annotation first. Ink already on screen stays, and
+        // shows in the zoom.
+        zoom.willBeginChoosing = { [weak self] in
+            guard let self else { return }
+            if self.isWhiteboardOn { self.hideWhiteboard() }
+            if self.isAnnotating { self.stopAnnotating() }
+        }
+        zoom.onActiveChanged = { [weak self] active in
+            guard let self else { return }
+            self.isZoomOn = active
+            self.onZoomActiveChanged?(active)
+        }
+        // The zoom window shares the toolbar's window level; keep the toolbar
+        // in front so a full-screen zoom cannot bury it.
+        zoom.onDidShowZoom = { [weak self] in
+            guard let self, self.isToolbarVisible else { return }
+            self.toolbarPanel?.orderFrontRegardless()
+        }
 
         // If a feature is disabled in Preferences while it's in use, retreat
         // gracefully: reset a now-hidden tool, and dismiss a hidden whiteboard.
@@ -170,6 +199,18 @@ final class OverlayController: ObservableObject {
         } else {
             tracker.stop()
         }
+    }
+
+    // MARK: - Zoom region
+
+    /// ⌃⌥M: start choosing what to zoom, or close the zoom that is up.
+    func toggleZoom() {
+        zoom.toggle()
+    }
+
+    /// Close the zoom (or cancel choosing). Bound to Escape while one is up.
+    func endZoom() {
+        zoom.stop()
     }
 
     // MARK: - Annotation
@@ -502,6 +543,9 @@ final class OverlayController: ObservableObject {
     /// Rebuild overlays when displays are added/removed or rearranged. Existing
     /// strokes live in the old windows and are dropped with them.
     @objc private func screenParametersChanged() {
+        // The zoom was laid out for the old displays; close it rather than
+        // show the wrong place.
+        zoom.stop()
         let wasShowing = isRingVisible || isSpotlightOn || isLaserOn || isDrawingActive
         windows.forEach { $0.orderOut(nil) }
         windows = NSScreen.screens.map { OverlayWindow(screen: $0) }

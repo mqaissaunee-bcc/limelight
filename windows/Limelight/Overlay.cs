@@ -139,6 +139,42 @@ namespace Limelight
 
             // 5. Laser: a tapering, fading trail and a glowing head dot.
             if (_c.LaserOn) DrawLaser(dc, s);
+
+            // 6. Zoom region: the dim layer and rectangle while choosing, then an outline
+            //    around the part of the screen being zoomed.
+            if (_c.Selecting) DrawSelection(dc, bounds);
+            else if (_c.ZoomOn && s.ZoomShowsOutline && !_c.ZoomIsFullScreen) DrawZoomOutline(dc);
+        }
+
+        private static readonly Brush SelectionDim = Frozen(new SolidColorBrush(Color.FromArgb(70, 0, 0, 0)));
+        private static readonly Pen ZoomEdge = RoundPen(Palette.Yellow, 2);
+        private static readonly Pen ZoomEdgeShadow = RoundPen(Color.FromArgb(150, 0, 0, 0), 4);
+
+        private void DrawSelection(DrawingContext dc, Rect bounds)
+        {
+            // The dim layer also catches the mouse for the drag.
+            var chosen = _c.Selection;
+            if (chosen == null || chosen.Value.Width < 1 || chosen.Value.Height < 1)
+            {
+                dc.DrawRectangle(SelectionDim, null, bounds);
+                return;
+            }
+            // Dim everything except the rectangle, which keeps a faint film so it still takes the mouse.
+            var outside = new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(bounds),
+                                               new RectangleGeometry(chosen.Value));
+            dc.DrawGeometry(SelectionDim, null, outside);
+            dc.DrawRectangle(HitBrush, null, chosen.Value);
+            dc.DrawRectangle(null, ZoomEdgeShadow, chosen.Value);
+            dc.DrawRectangle(null, ZoomEdge, chosen.Value);
+        }
+
+        private void DrawZoomOutline(DrawingContext dc)
+        {
+            // Drawn just outside the zoomed area, so the outline is not in the enlarged picture.
+            var around = _c.ZoomSource;
+            around.Inflate(3, 3);
+            dc.DrawRectangle(null, ZoomEdgeShadow, around);
+            dc.DrawRectangle(null, ZoomEdge, around);
         }
 
         private static void DrawStroke(DrawingContext dc, Stroke stroke, double fade)
@@ -179,6 +215,13 @@ namespace Limelight
         // ---- drawing with the mouse ----
         protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
         {
+            if (_c.Selecting)
+            {
+                CaptureMouse();
+                _c.BeginSelection(e.GetPosition(this));
+                e.Handled = true;
+                return;
+            }
             if (!_c.DrawingActive) return;
             CaptureMouse();
             _c.BeginStroke(e.GetPosition(this));
@@ -187,18 +230,32 @@ namespace Limelight
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
+            if (_c.Selecting)
+            {
+                if (e.LeftButton == MouseButtonState.Pressed) _c.ContinueSelection(e.GetPosition(this));
+                return;
+            }
             if (_c.ActiveStroke != null && e.LeftButton == MouseButtonState.Pressed)
                 _c.ContinueStroke(e.GetPosition(this));
         }
 
         protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
         {
+            if (_c.Selecting)
+            {
+                // Finish the selection first, then let go of the mouse: letting go is also
+                // how a drag is cancelled (see OnLostMouseCapture).
+                _c.EndSelection(e.GetPosition(this));
+                ReleaseMouseCapture();
+                return;
+            }
             if (_c.ActiveStroke != null) _c.EndStroke(e.GetPosition(this));
             ReleaseMouseCapture();
         }
 
         protected override void OnLostMouseCapture(MouseEventArgs e)
         {
+            if (_c.Selecting && _c.Selection != null) _c.EndSelection(null);   // the drag was interrupted
             if (_c.ActiveStroke != null) _c.EndStroke(null);
         }
     }
